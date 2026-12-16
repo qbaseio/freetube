@@ -8,7 +8,6 @@ import io.qbase.freetube.core.model.StreamSet
 import io.qbase.freetube.core.model.VideoDetail
 import io.qbase.freetube.core.model.VideoStream
 import io.qbase.freetube.core.model.VideoSummary
-import org.schabi.newpipe.extractor.Image
 import org.schabi.newpipe.extractor.MediaFormat
 import org.schabi.newpipe.extractor.stream.Description
 import org.schabi.newpipe.extractor.stream.DeliveryMethod
@@ -41,7 +40,8 @@ internal fun StreamInfo.toVideoDetail(nowEpochMs: Long): VideoDetail {
             thumbnailUrl = thumbnails.bestUrl(),
             durationSec = duration.takeIf { it > 0 },
             viewCount = viewCount.takeIf { it >= 0 },
-            uploadedText = textualUploadDate,
+            uploadedText = null,
+            uploadedAtEpochMs = uploadDate?.instant?.toEpochMilli(),
             isLive = streamType.isLive(),
         ),
         description = description.toDomain(),
@@ -55,23 +55,8 @@ internal fun StreamInfo.toVideoDetail(nowEpochMs: Long): VideoDetail {
             hlsUrl = hlsUrl?.takeIf { it.isNotBlank() },
             expiresAtEpochMs = streamExpiryEpochMs(anyUrl, nowEpochMs),
         ),
-        related = relatedItems.filterIsInstance<StreamInfoItem>().mapNotNull { it.toSummary() },
+        related = relatedItems.filterIsInstance<StreamInfoItem>().mapNotNull { it.toVideoSummary() },
         chapters = streamSegments.map { Chapter(it.title, it.startTimeSeconds) },
-    )
-}
-
-internal fun StreamInfoItem.toSummary(): VideoSummary? {
-    val id = YoutubeLinks.parseVideoId(url) ?: return null
-    return VideoSummary(
-        id = id,
-        title = name,
-        channelName = uploaderName.orEmpty(),
-        channelUrl = uploaderUrl,
-        thumbnailUrl = thumbnails.bestUrl(maxWidth = 720),
-        durationSec = duration.takeIf { it > 0 },
-        viewCount = viewCount.takeIf { it >= 0 },
-        uploadedText = textualUploadDate,
-        isLive = streamType.isLive(),
     )
 }
 
@@ -132,7 +117,7 @@ private fun MediaFormat?.toContainer() = when (this) {
     else -> Container.OTHER
 }
 
-private fun Description?.toDomain(): RichText {
+internal fun Description?.toDomain(): RichText {
     if (this == null) return RichText("", RichText.Format.PLAIN_TEXT)
     val format = when (type()) {
         Description.Type.HTML -> RichText.Format.HTML
@@ -142,12 +127,4 @@ private fun Description?.toDomain(): RichText {
     return RichText(content().orEmpty(), format)
 }
 
-private fun StreamType.isLive() = this == StreamType.LIVE_STREAM || this == StreamType.AUDIO_LIVE_STREAM
-
-/** Largest image no wider than [maxWidth]; images of unknown size rank last. */
-private fun List<Image>.bestUrl(maxWidth: Int = Int.MAX_VALUE): String? {
-    val known = filter { it.width > 0 }
-    return (known.filter { it.width <= maxWidth }.maxByOrNull { it.width }
-        ?: known.minByOrNull { it.width }
-        ?: firstOrNull())?.url
-}
+internal fun StreamType.isLive() = this == StreamType.LIVE_STREAM || this == StreamType.AUDIO_LIVE_STREAM

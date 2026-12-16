@@ -2,16 +2,90 @@
     <string name="app_name">FreeTube</string>
 
     <string name="action_back">Back</string>
+    <string name="action_retry">Retry</string>
+    <string name="action_clear">Clear</string>
+    <string name="action_show_more">Show more</string>
+    <string name="action_show_less">Show less</string>
 
-    <string name="home_placeholder">Browsing is coming in the next milestone.</string>
+    <!-- Bottom navigation -->
+    <string name="nav_home">Home</string>
+    <string name="nav_search">Search</string>
+    <string name="nav_downloads">Downloads</string>
+    <string name="nav_library">Library</string>
 
+    <!-- Home -->
+    <string name="kiosk_live">Live</string>
+    <string name="kiosk_gaming">Gaming</string>
+    <string name="kiosk_music">Music</string>
+    <string name="kiosk_trailers">Trailers</string>
+    <string name="kiosk_podcasts">Podcasts</string>
+    <string name="kiosk_empty">Nothing here right now. Try another category.</string>
+    <string name="debug_menu">Debug</string>
+
+    <!-- Search -->
+    <string name="search_hint">Search YouTube</string>
+    <string name="search_filter_all">All</string>
+    <string name="search_filter_videos">Videos</string>
+    <string name="search_filter_channels">Channels</string>
+    <string name="search_filter_playlists">Playlists</string>
+    <string name="search_no_results">No results.</string>
+    <string name="search_start">Search for videos, channels and playlists.</string>
+    <string name="search_remove_from_history">Remove from history</string>
+    <string name="search_fill_query">Edit search</string>
+
+    <!-- Video detail -->
+    <string name="video_player_coming">Playback arrives in the next milestone.</string>
+    <string name="video_related">Related videos</string>
+    <string name="video_chapters">Chapters</string>
+    <string name="video_live">LIVE</string>
+    <string name="video_short">SHORT</string>
+
+    <!-- Channel -->
+    <string name="channel_tab_videos">Videos</string>
+    <string name="channel_tab_shorts">Shorts</string>
+    <string name="channel_tab_live">Live</string>
+    <string name="channel_tab_playlists">Playlists</string>
+    <string name="channel_tab_podcasts">Podcasts</string>
+    <string name="channel_tab_empty">This tab is empty.</string>
+    <string name="verified">Verified</string>
+
+    <!-- Playlist -->
+    <string name="playlist_empty">This playlist is empty.</string>
+
+    <!-- Placeholders for later milestones -->
+    <string name="downloads_placeholder">Downloads arrive in milestone M4.</string>
+    <string name="library_placeholder">Subscriptions, history and playlists arrive in milestone M5.</string>
+
+    <plurals name="view_count">
+        <item quantity="one">%s view</item>
+        <item quantity="other">%s views</item>
+    </plurals>
+    <plurals name="watching_count">
+        <item quantity="one">%s watching</item>
+        <item quantity="other">%s watching</item>
+    </plurals>
+    <plurals name="subscriber_count">
+        <item quantity="one">%s subscriber</item>
+        <item quantity="other">%s subscribers</item>
+    </plurals>
+    <plurals name="video_count">
+        <item quantity="one">%s video</item>
+        <item quantity="other">%s videos</item>
+    </plurals>
+    <plurals name="like_count">
+        <item quantity="one">%s like</item>
+        <item quantity="other">%s likes</item>
+    </plurals>
+
+    <!-- Debug -->
     <string name="debug_extractor_title">Extractor debug</string>
     <string name="debug_extractor_input_label">Video ID or URL</string>
     <string name="debug_extractor_resolve">Resolve</string>
 
+    <!-- Errors -->
     <string name="error_age_restricted">This video is age-restricted.</string>
     <string name="error_geo_blocked">This video is not available in your country.</string>
-    <string name="error_unavailable">This video is unavailable.</string>
+    <string name="error_unavailable">This content is unavailable.</string>
     <string name="error_bot_check">YouTube is asking to confirm you are not a bot. Try again later or on another network.</string>
     <string name="error_extraction_broken">YouTube changed something. An app update is needed.</string>
     <string name="error_network">Network error. Check your connection.</string>

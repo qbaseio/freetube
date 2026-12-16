@@ -9,8 +9,11 @@ data class VideoSummary(
     val thumbnailUrl: String?,
     val durationSec: Long?,
     val viewCount: Long?,
+    /** Relative text from YouTube such as "2 days ago"; null when only [uploadedAtEpochMs] is known. */
     val uploadedText: String?,
+    val uploadedAtEpochMs: Long?,
     val isLive: Boolean,
+    val isShort: Boolean = false,
 )
 
 /** Everything needed by the video detail screen, the player and the downloader. */

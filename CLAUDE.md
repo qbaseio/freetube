@@ -8,7 +8,7 @@ FreeTube is an Android app for browsing YouTube without a Google account. It dow
 
 **Read [docs/DESIGN.md](docs/DESIGN.md) before any non-trivial change.** It is the source of truth for architecture, the download pipeline, background-playback requirements and milestones. When a change alters the design, update DESIGN.md in the same change.
 
-Current state: milestone M0 (project setup) is done; M1 (browsing) is next. See DESIGN.md §12.
+Current state: milestones M0 (setup) and M1 (browsing) are done; M2 (playback) is next. See DESIGN.md §12.
 
 ## Build & run
 
@@ -54,7 +54,11 @@ Kotlin, coroutines/Flow · Jetpack Compose + Material 3 · Navigation Compose ·
 
 - One screen = `XxxScreen.kt` (stateless composables + a stateful entry point) + `XxxViewModel.kt`.
 - Repositories return `Outcome<T>` (`Success` / `Failure(AppError)`, in `core/model/AppError.kt`). Map exceptions with `Throwable.toAppError()` and rethrow `CancellationException`. No raw exceptions in UI state.
-- Navigation uses type-safe `@Serializable` routes in `ui/navigation/`.
+- Navigation uses type-safe `@Serializable` routes in `ui/navigation/FreeTubeNavHost.kt`. Each bottom tab is a nested graph with its own back stack; register browse pages (video, channel, playlist) through `browseDestinations()` so they exist in every browsing tab. When re-selecting a tab, pop to the tab's **start route**, never to its graph: popping to the graph removes the start screen and breaks saving back stacks.
+- Browse screens open other pages through `BrowseActions` (`ui/components/ListItems.kt`), not through the NavController directly.
+- Paged lists: the extractor returns `ItemPage<ListItem>` with an opaque `PageCursor`; repositories turn it into `Flow<PagingData<ListItem>>` with `pager {}`, and screens render it with `pagedItems()` (`ui/components/States.kt`), which also draws loading, error and empty states. Call `.cachedIn(viewModelScope)` in the ViewModel.
+- `stringResource` can't be called inside a `LazyColumn {}` builder; read strings before it.
+- Icons are vector drawables in `res/drawable/` (Material Icons/Symbols paths), drawn with `painterResource`.
 - Room schemas are exported to `app/schemas/`; commit them, and write a migration for every version bump.
 - Strings go in `res/values/strings.xml`. Don't hardcode user-facing text.
 - Licensing: NewPipeExtractor is GPL-3.0, so the app is GPL-3.0. Don't add dependencies with GPL-incompatible licenses.

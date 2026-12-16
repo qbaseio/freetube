@@ -164,7 +164,7 @@ data class AudioStream(val url: String, val itag: Int, val container: Container,
 
 | Screen | Data source | Notes |
 |---|---|---|
-| Home / Trending | NewPipe kiosk (`Trending`) + feed from local subscriptions | Feed = latest uploads from subscribed channels (channel RSS/tab, cached in Room, refreshed on pull / periodically). |
+| Home | NewPipe kiosks as category chips (Live, Gaming, Music, Trailers, Podcasts) + feed from local subscriptions (M5) | YouTube removed its classic Trending page in 2025, so the old `Trending` kiosk no longer works and is not offered. Some kiosks can be empty depending on region; the UI shows an empty state. Feed = latest uploads from subscribed channels (channel RSS/tab, cached in Room, refreshed on pull / periodically). |
 | Search | NewPipe `SearchExtractor` + suggestions | Filters: videos/channels/playlists, sort, duration. Paging 3. |
 | Channel | `ChannelInfo` + tabs (videos, shorts, playlists) | Subscribe button (local). |
 | Playlist | `PlaylistInfo` | "Download all" (v1.1). |
@@ -175,7 +175,9 @@ data class AudioStream(val url: String, val itag: Int, val container: Container,
 
 ### 5.2 Paging & caching
 
-- Use Paging 3 with a `PagingSource` that wraps NewPipe's `Page` continuation tokens.
+- Use Paging 3. One generic `CursorPagingSource` wraps NewPipe's `Page` continuation tokens, which reach the UI only as an opaque `PageCursor`. It drops items that YouTube repeats on later pages, because duplicate keys crash lazy lists.
+- Every browse list is a `PagingData<ListItem>`; `ListItem` is a video, channel or playlist.
+- Navigation: each bottom tab is a nested graph with its own back stack, and the video, channel and playlist pages are registered in every browsing tab's graph.
 - Cache `VideoDetail` in memory (LRU, keyed by id) until `expiresAtEpochMs`. Never persist stream URLs long-term.
 - Extractor calls are blocking: always run them on `Dispatchers.IO`.
 
@@ -400,7 +402,7 @@ Also handle share/open intents for `youtube.com/watch`, `youtu.be`, `youtube.com
 | # | Scope | Exit criteria |
 |---|---|---|
 | M0 ✅ | Project setup: Hilt, Room, DataStore, OkHttp, Coil, Navigation, NewPipe init + `Downloader` | App launches; NewPipe resolves a video id in a debug screen. Done 2026-12-16. |
-| M1 | Browse: trending, search (paging), video detail, channel, playlist | Navigation between all browse screens works. |
+| M1 ✅ | Browse: kiosks, search (paging), video detail, channel, playlist | Navigation between all browse screens works. Done 2026-12-16. |
 | M2 | Playback: `PlaybackService`, `MediaController`, merged DASH sources, mini/full player, quality picker | Plays 1080p; **continues with screen off for 30 min**; lock-screen controls work. |
 | M3 | ffmpeg: NDK build scripts, `libffmpeg.so` packaging, `FfmpegRunner` + progress | Muxes fixture files on device for arm64 and x86_64. |
 | M4 | Downloads: UIDT job, chunked downloader, mux/transcode, folder picker + export to the user's folder, Downloads screen | Downloads 1080p MP4 and MP3 192k into the chosen folder; resumes after airplane mode; revoked folder access is reported; plays offline in background. |

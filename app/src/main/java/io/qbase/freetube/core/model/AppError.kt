@@ -14,6 +14,9 @@ sealed interface AppError {
     data class InvalidInput(val message: String) : AppError
 }
 
+/** Carries an [AppError] through APIs that need a Throwable, such as Paging's `LoadState.Error`. */
+class AppException(val error: AppError) : Exception(error.toString())
+
 /** Result type used from repositories up to ViewModels. */
 sealed interface Outcome<out T> {
     data class Success<T>(val value: T) : Outcome<T>

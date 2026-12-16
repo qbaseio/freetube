@@ -1,0 +1,163 @@
+package io.qbase.freetube.ui.screen.video
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.qbase.freetube.R
+import io.qbase.freetube.core.model.VideoDetail
+import io.qbase.freetube.ui.components.Avatar
+import io.qbase.freetube.ui.components.BrowseActions
+import io.qbase.freetube.ui.components.ExpandableRichText
+import io.qbase.freetube.ui.components.FullScreenError
+import io.qbase.freetube.ui.components.FullScreenLoading
+import io.qbase.freetube.ui.components.VideoRow
+import io.qbase.freetube.ui.components.VideoThumbnail
+import io.qbase.freetube.ui.components.videoStatsLine
+import io.qbase.freetube.ui.format.compactCount
+import io.qbase.freetube.ui.format.formatDuration
+import io.qbase.freetube.ui.format.pluralQuantity
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun VideoDetailScreen(
+    actions: BrowseActions,
+    onBack: () -> Unit,
+    viewModel: VideoDetailViewModel = hiltViewModel(),
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {},
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = stringResource(R.string.action_back))
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        Box(Modifier.padding(padding)) {
+            when (val s = state) {
+                VideoDetailUiState.Loading -> FullScreenLoading()
+                is VideoDetailUiState.Error -> FullScreenError(s.error, onRetry = viewModel::load)
+                is VideoDetailUiState.Loaded -> VideoDetailContent(s.detail, actions)
+            }
+        }
+    }
+}
+
+@Composable
+private fun VideoDetailContent(detail: VideoDetail, actions: BrowseActions) {
+    val video = detail.summary
+    LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
+        item(key = "player") { PlayerPlaceholder(detail) }
+        item(key = "title") {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Text(video.title, style = MaterialTheme.typography.titleMedium)
+                val stats = listOfNotNull(
+                    videoStatsLine(video).takeIf { it.isNotBlank() },
+                    detail.likeCount?.let {
+                        pluralStringResource(R.plurals.like_count, pluralQuantity(it), compactCount(it))
+                    },
+                ).joinToString(" · ")
+                Text(stats, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        item(key = "channel") {
+            val channelUrl = video.channelUrl
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable(enabled = channelUrl != null) { channelUrl?.let(actions.openChannel) }
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Avatar(detail.channelAvatarUrl, Modifier.size(40.dp))
+                Text(video.channelName, style = MaterialTheme.typography.titleSmall)
+            }
+        }
+        if (detail.description.content.isNotBlank()) {
+            item(key = "description") {
+                ExpandableRichText(detail.description, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            }
+        }
+        if (detail.chapters.isNotEmpty()) {
+            item(key = "chapters-header") { SectionHeader(stringResource(R.string.video_chapters)) }
+            items(detail.chapters, key = { "chapter-${it.startSec}-${it.title}" }) { chapter ->
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        formatDuration(chapter.startSec.toLong()),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(chapter.title, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+        if (detail.related.isNotEmpty()) {
+            item(key = "related-header") {
+                HorizontalDivider(Modifier.padding(top = 8.dp))
+                SectionHeader(stringResource(R.string.video_related))
+            }
+            items(detail.related, key = { "related-${it.id}" }) { related ->
+                VideoRow(related, onClick = { actions.openVideo(related.id) })
+            }
+        }
+    }
+}
+
+/** Stands in for the player until M2. */
+@Composable
+private fun PlayerPlaceholder(detail: VideoDetail) {
+    Box(contentAlignment = Alignment.Center) {
+        VideoThumbnail(detail.summary.thumbnailUrl, Modifier.fillMaxWidth())
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(
+                painterResource(R.drawable.ic_play_circle),
+                contentDescription = null,
+                tint = Color.White.copy(alpha = 0.9f),
+                modifier = Modifier.size(64.dp),
+            )
+            Text(
+                stringResource(R.string.video_player_coming),
+                color = Color.White,
+                style = MaterialTheme.typography.labelMedium,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SectionHeader(text: String) {
+    Text(text, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+}

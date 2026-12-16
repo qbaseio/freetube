@@ -1,5 +1,8 @@
 package io.qbase.freetube.data.extractor
 
+import io.qbase.freetube.core.model.Kiosk
+import io.qbase.freetube.core.model.ListItem
+import io.qbase.freetube.core.model.SearchFilter
 import io.qbase.freetube.core.network.OkHttpNewPipeDownloader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
@@ -33,5 +36,39 @@ class YoutubeExtractorSmokeTest {
         assertTrue("no video-only streams", detail.streams.videoOnly.isNotEmpty())
         assertTrue("no audio-only streams", detail.streams.audioOnly.isNotEmpty())
         assertTrue(detail.streams.expiresAtEpochMs > System.currentTimeMillis())
+    }
+
+    @Test
+    fun `live kiosk has videos and a second page`() = runTest {
+        val first = extractor.kiosk(Kiosk.LIVE, null)
+        assertTrue(first.items.isNotEmpty())
+        val next = first.next ?: return@runTest
+        assertTrue(extractor.kiosk(Kiosk.LIVE, next).items.isNotEmpty())
+    }
+
+    @Test
+    fun `search pages and filters`() = runTest {
+        val videos = extractor.search("kotlin", SearchFilter.VIDEOS, null)
+        assertTrue(videos.items.isNotEmpty())
+        assertTrue(videos.items.all { it is ListItem.Video })
+        assertTrue(extractor.search("kotlin", SearchFilter.VIDEOS, videos.next!!).items.isNotEmpty())
+        assertTrue(extractor.search("kotlin", SearchFilter.CHANNELS, null).items.any { it is ListItem.Channel })
+        assertTrue(extractor.searchSuggestions("kotlin").isNotEmpty())
+    }
+
+    @Test
+    fun `channel with tabs`() = runTest {
+        val channel = extractor.channel("https://www.youtube.com/@YouTube")
+        assertTrue(channel.tabs.isNotEmpty())
+        assertTrue(extractor.channelTab(channel.tabs.first(), null).items.isNotEmpty())
+    }
+
+    @Test
+    fun `playlist header and second page`() = runTest {
+        // A large, long-lived public playlist (YouTube's "Popular Music Videos").
+        val playlist = extractor.playlist("https://www.youtube.com/playlist?list=PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI")
+        assertTrue(playlist.name.isNotBlank())
+        assertTrue(playlist.firstPage.items.isNotEmpty())
+        playlist.firstPage.next?.let { assertTrue(extractor.playlistPage(playlist.url, it).items.isNotEmpty()) }
     }
 }

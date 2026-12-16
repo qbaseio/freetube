@@ -1,26 +1,153 @@
 package io.qbase.freetube.ui.navigation
 
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.navigation.NavController
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.NavDestination.Companion.hierarchy
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.navigation
 import androidx.navigation.compose.rememberNavController
+import io.qbase.freetube.R
+import io.qbase.freetube.ui.components.BrowseActions
+import io.qbase.freetube.ui.screen.channel.ChannelScreen
 import io.qbase.freetube.ui.screen.debug.ExtractorDebugScreen
 import io.qbase.freetube.ui.screen.home.HomeScreen
+import io.qbase.freetube.ui.screen.placeholder.PlaceholderScreen
+import io.qbase.freetube.ui.screen.playlist.PlaylistScreen
+import io.qbase.freetube.ui.screen.search.SearchScreen
+import io.qbase.freetube.ui.screen.video.VideoDetailScreen
 import kotlinx.serialization.Serializable
 
+// Tab graphs: each bottom-navigation tab is a nested graph with its own back stack.
+@Serializable data object HomeGraph
+@Serializable data object SearchGraph
+@Serializable data object DownloadsGraph
+@Serializable data object LibraryGraph
+
+// Tab start destinations.
 @Serializable data object HomeRoute
+@Serializable data object SearchRoute
+@Serializable data object DownloadsRoute
+@Serializable data object LibraryRoute
+
+// Browse destinations, available inside every browsing tab.
+@Serializable data class VideoRoute(val id: String)
+@Serializable data class ChannelRoute(val url: String)
+@Serializable data class PlaylistRoute(val url: String)
+
 @Serializable data object ExtractorDebugRoute
+
+private enum class Tab(
+    val graph: Any,
+    val start: Any,
+    @param:StringRes val label: Int,
+    @param:DrawableRes val icon: Int,
+) {
+    HOME(HomeGraph, HomeRoute, R.string.nav_home, R.drawable.ic_home),
+    SEARCH(SearchGraph, SearchRoute, R.string.nav_search, R.drawable.ic_search),
+    DOWNLOADS(DownloadsGraph, DownloadsRoute, R.string.nav_downloads, R.drawable.ic_download),
+    LIBRARY(LibraryGraph, LibraryRoute, R.string.nav_library, R.drawable.ic_video_library),
+}
 
 @Composable
 fun FreeTubeNavHost(modifier: Modifier = Modifier) {
     val navController = rememberNavController()
-    NavHost(navController = navController, startDestination = HomeRoute, modifier = modifier) {
-        composable<HomeRoute> {
-            HomeScreen(onOpenExtractorDebug = { navController.navigate(ExtractorDebugRoute) })
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentDestination = backStackEntry?.destination
+    val actions = remember(navController) {
+        BrowseActions(
+            openVideo = { navController.navigate(VideoRoute(it)) },
+            openChannel = { navController.navigate(ChannelRoute(it)) },
+            openPlaylist = { navController.navigate(PlaylistRoute(it)) },
+        )
+    }
+
+    Scaffold(
+        modifier = modifier,
+        bottomBar = {
+            NavigationBar {
+                Tab.entries.forEach { tab ->
+                    val selected = currentDestination?.hierarchy?.any { it.hasRoute(tab.graph::class) } == true
+                    NavigationBarItem(
+                        selected = selected,
+                        onClick = { navController.selectTab(tab, alreadySelected = selected) },
+                        icon = { Icon(painterResource(tab.icon), contentDescription = null) },
+                        label = { Text(stringResource(tab.label)) },
+                    )
+                }
+            }
+        },
+    ) { padding ->
+        NavHost(
+            navController = navController,
+            startDestination = HomeGraph,
+            modifier = Modifier.padding(padding).consumeWindowInsets(padding),
+        ) {
+            navigation<HomeGraph>(startDestination = HomeRoute) {
+                composable<HomeRoute> {
+                    HomeScreen(actions, onOpenExtractorDebug = { navController.navigate(ExtractorDebugRoute) })
+                }
+                composable<ExtractorDebugRoute> { ExtractorDebugScreen(onBack = navController::popBackStack) }
+                browseDestinations(navController, actions)
+            }
+            navigation<SearchGraph>(startDestination = SearchRoute) {
+                composable<SearchRoute> { SearchScreen(actions) }
+                browseDestinations(navController, actions)
+            }
+            navigation<DownloadsGraph>(startDestination = DownloadsRoute) {
+                composable<DownloadsRoute> {
+                    PlaceholderScreen(stringResource(R.string.nav_downloads), stringResource(R.string.downloads_placeholder))
+                }
+            }
+            navigation<LibraryGraph>(startDestination = LibraryRoute) {
+                composable<LibraryRoute> {
+                    PlaceholderScreen(stringResource(R.string.nav_library), stringResource(R.string.library_placeholder))
+                }
+                browseDestinations(navController, actions)
+            }
         }
-        composable<ExtractorDebugRoute> {
-            ExtractorDebugScreen(onBack = navController::popBackStack)
-        }
+    }
+}
+
+/**
+ * Video, channel and playlist pages. They are registered in each tab's graph so that opening them
+ * stays inside the current tab's back stack.
+ */
+private fun NavGraphBuilder.browseDestinations(navController: NavController, actions: BrowseActions) {
+    composable<VideoRoute> { VideoDetailScreen(actions, onBack = navController::popBackStack) }
+    composable<ChannelRoute> { ChannelScreen(actions, onBack = navController::popBackStack) }
+    composable<PlaylistRoute> { PlaylistScreen(actions, onBack = navController::popBackStack) }
+}
+
+/** Switches tabs keeping each tab's back stack; tapping the current tab returns to its start screen. */
+private fun NavController.selectTab(tab: Tab, alreadySelected: Boolean) {
+    if (alreadySelected) {
+        // Pop to the tab's start screen, not to its graph: popping to the graph would also remove the
+        // start screen, and later tab switches could no longer save this tab's back stack.
+        popBackStack(tab.start, inclusive = false)
+        return
+    }
+    navigate(tab.graph) {
+        popUpTo(graph.findStartDestination().id) { saveState = true }
+        launchSingleTop = true
+        restoreState = true
     }
 }
