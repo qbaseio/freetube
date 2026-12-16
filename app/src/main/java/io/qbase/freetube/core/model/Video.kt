@@ -76,6 +76,8 @@ data class AudioStream(
     val bitrate: Int,
     val sampleRate: Int?,
     val language: String?,
+    /** False for dubbed, descriptive and secondary tracks; true for the original (or the only) track. */
+    val isOriginalTrack: Boolean,
     val contentLength: Long?,
     val initRange: LongRange?,
     val indexRange: LongRange?,

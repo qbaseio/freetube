@@ -297,8 +297,8 @@ Offline playback reads the stored document Uri through `ContentResolver`, so pla
 
 ### 7.1 Components
 
-- **`PlaybackService : MediaSessionService`** owns one `ExoPlayer` and one `MediaSession`. It is declared with `android:foregroundServiceType="mediaPlayback"` and needs these permissions: `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `POST_NOTIFICATIONS`, `WAKE_LOCK`.
-- The UI talks to the player **only through a `MediaController`** (`PlayerConnection`). The Activity never owns the player. That is what lets playback survive the Activity being destroyed, the screen turning off and the app being swiped from recents (configurable).
+- **`PlaybackService : MediaSessionService`** owns one `ExoPlayer` and one `MediaSession`. It is declared with `android:foregroundServiceType="mediaPlayback"` and needs these permissions: `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `WAKE_LOCK`. The media notification is exempt from `POST_NOTIFICATIONS`, so playback never asks for it (downloads do, §9). The service builds the player with decoder fallback on (`DefaultRenderersFactory.setEnableDecoderFallback(true)`), so a hardware decoder that fails to start falls back to the next one.
+- The UI talks to the player **only through a `MediaController`** (`PlayerConnection`, connected in `MainActivity.onStart` and released in `onStop`). The Activity never owns the player. That is what lets playback survive the Activity being destroyed, the screen turning off and the app being swiped from recents (configurable).
 - Media3 automatically posts the media notification and starts and stops the foreground state while the player is playing. Lock-screen, Bluetooth and headset controls come from the `MediaSession`.
 
 ### 7.2 Keep playing with the screen off: checklist
@@ -317,7 +317,11 @@ Offline playback reads the stored document Uri through `ContentResolver`, so pla
 
 ### 7.3 Media sources
 
-- **Adaptive (default)**: build a `MergingMediaSource` from a DASH video-only `ProgressiveMediaSource` (or a DASH manifest synthesized from the itag init/index ranges) and an audio-only source. Prefer a synthesized `DashMediaSource` so ExoPlayer's adaptive track selection can switch qualities mid-stream.
+- **Plan first**: `planPlayback()` (pure, unit-tested) turns a `VideoDetail` into a `PlaybackPlan`, which travels as the `MediaItem`'s local-configuration tag. `FreeTubeMediaSourceFactory` turns the plan into a `MediaSource`.
+- **Adaptive (default)**: the app writes its own static DASH manifest (`buildDashManifest()`, pure and unit-tested) from the video-only and audio-only streams' init and index byte ranges, and plays it through `DashMediaSource`. Every quality is one `SegmentBase` representation, so ExoPlayer's adaptive selection switches qualities mid-stream and fetches short byte ranges, which YouTube doesn't throttle.
+  - The manifest holds **one video codec family**, so a quality switch never changes decoders: the first of H.264, VP9, AV1 that the device can play and that reaches the wanted height. VP9 and AV1 count only when a hardware decoder exists (`HardwareCodecs`).
+  - Audio: the highest-bitrate original-language track (dubbed and descriptive tracks are skipped when an original exists); M4A wins ties.
+  - Default quality: on each new item the service clears any fixed quality and caps the video height at the Wi-Fi or mobile setting (§10) with `setMaxVideoSize`. The player's quality picker sets a `TrackSelectionOverride` for one height, or clears it for Auto.
 - **Fallback**: progressive muxed stream (≤360p).
 - **Live**: HLS URL → `HlsMediaSource`.
 - **Offline**: a completed download plays from its `output_uri` through the same service, so downloaded files also get background play.
@@ -325,15 +329,16 @@ Offline playback reads the stored document Uri through `ContentResolver`, so pla
 
 ### 7.4 Queue
 
-The `MediaSession` playlist is the queue: "play next", "add to queue", auto-play related (setting). `MediaItem.mediaId = videoId`, and `MediaMetadata` holds the title, artist (channel) and artwork URI (the thumbnail). Resolving stream URLs is deferred to just before an item plays, through a `MediaSource.Factory` wrapper, so URLs never expire while sitting in the queue.
+The `MediaSession` playlist is the queue: "play next", "add to queue", auto-play related (setting). `MediaItem.mediaId = videoId`, and `MediaMetadata` holds the title, artist (channel) and artwork URI (the thumbnail). The UI sends only the id and metadata. The service resolves stream URLs in `MediaSession.Callback.onAddMediaItems`, so controllers (UI, Bluetooth, Auto) never see them. A URL that expires while waiting in the queue is caught by the HTTP 403 rule in §7.2. (M5 may move resolution to just before the item plays.)
 
 ---
 
 ## 8. UI/UX notes
 
 - Bottom nav: **Home**, **Search**, **Downloads**, **Library**. Settings is reached from the top bar.
-- A persistent **mini-player** above the bottom nav, bound to `PlayerConnection` state. Tapping it expands to the full player (shared-element transition).
-- Video detail: player on top (16:9; fullscreen on rotate or tap), then the action row: **Download · Add to queue · Share · Subscribe · Audio-only toggle**.
+- A persistent **mini-player** above the bottom nav, bound to `PlayerConnection` state. It is hidden on the page of the video that is playing; tapping it opens that page in the current tab.
+- Video detail: player on top (16:9). Full screen when the page's video is playing and the phone is in landscape, either rotated by hand or through the full-screen button (which locks landscape; Back or the button returns to portrait). `MainActivity` handles orientation changes itself (`configChanges`), so rotating doesn't recreate it.
+- Video detail action row below the player: **Download · Add to queue · Share · Subscribe · Audio-only toggle**.
 - Quality picker in the player (Auto / list of heights) and a separate download-quality sheet (§6.2).
 - Dynamic color (Material You), light/dark themes, edge-to-edge.
 
@@ -350,6 +355,7 @@ The `MediaSession` playlist is the queue: "play next", "add to queue", auto-play
 <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
 <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
 
+<!-- Exported (tools:ignore="ExportedService"): system UI, Bluetooth and Auto controllers bind to it. -->
 <service android:name=".player.PlaybackService"
     android:exported="true"
     android:foregroundServiceType="mediaPlayback">
@@ -361,7 +367,7 @@ The `MediaSession` playlist is the queue: "play next", "add to queue", auto-play
     android:exported="false" />
 ```
 
-No storage permission goes in the manifest: access to the download folder is granted at runtime through the system folder picker (§6.7). Request `POST_NOTIFICATIONS` at runtime, the first time the user plays or downloads something.
+No storage permission goes in the manifest: access to the download folder is granted at runtime through the system folder picker (§6.7). Request `POST_NOTIFICATIONS` at runtime the first time the user downloads something (M4). Playback doesn't need it: media-session notifications are exempt.
 
 Also handle share/open intents for `youtube.com/watch`, `youtu.be`, `youtube.com/shorts`, `/playlist`, `/@channel`, so that "Share → FreeTube" works.
 
@@ -403,7 +409,7 @@ Also handle share/open intents for `youtube.com/watch`, `youtu.be`, `youtube.com
 |---|---|---|
 | M0 ✅ | Project setup: Hilt, Room, DataStore, OkHttp, Coil, Navigation, NewPipe init + `Downloader` | App launches; NewPipe resolves a video id in a debug screen. Done 2026-12-16. |
 | M1 ✅ | Browse: kiosks, search (paging), video detail, channel, playlist | Navigation between all browse screens works. Done 2026-12-16. |
-| M2 | Playback: `PlaybackService`, `MediaController`, merged DASH sources, mini/full player, quality picker | Plays 1080p; **continues with screen off for 30 min**; lock-screen controls work. |
+| M2 ✅ | Playback: `PlaybackService`, `MediaController`, merged DASH sources, mini/full player, quality picker | Plays 1080p; **continues with screen off for 30 min**; lock-screen controls work. Done 2026-12-16. |
 | M3 | ffmpeg: NDK build scripts, `libffmpeg.so` packaging, `FfmpegRunner` + progress | Muxes fixture files on device for arm64 and x86_64. |
 | M4 | Downloads: UIDT job, chunked downloader, mux/transcode, folder picker + export to the user's folder, Downloads screen | Downloads 1080p MP4 and MP3 192k into the chosen folder; resumes after airplane mode; revoked folder access is reported; plays offline in background. |
 | M5 | Library: subscriptions feed, history, local playlists, queue | Subscribed channel uploads appear in Home. |

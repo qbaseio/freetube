@@ -2,14 +2,19 @@ package io.qbase.freetube.ui.navigation
 
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -25,6 +30,13 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.navigation
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.common.Player
+import io.qbase.freetube.player.PlayerConnection
+import io.qbase.freetube.ui.player.LocalFullscreen
+import io.qbase.freetube.ui.player.MiniPlayer
+import io.qbase.freetube.ui.player.rememberPlayerObservation
 import io.qbase.freetube.R
 import io.qbase.freetube.ui.components.BrowseActions
 import io.qbase.freetube.ui.screen.channel.ChannelScreen
@@ -68,10 +80,12 @@ private enum class Tab(
 }
 
 @Composable
-fun FreeTubeNavHost(modifier: Modifier = Modifier) {
+fun FreeTubeNavHost(playerConnection: PlayerConnection, modifier: Modifier = Modifier) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
+    val controller by playerConnection.controller.collectAsStateWithLifecycle()
+    val fullscreen = remember { mutableStateOf(false) }
     val actions = remember(navController) {
         BrowseActions(
             openVideo = { navController.navigate(VideoRoute(it)) },
@@ -82,49 +96,74 @@ fun FreeTubeNavHost(modifier: Modifier = Modifier) {
 
     Scaffold(
         modifier = modifier,
+        // Full screen video also covers the display cutout.
+        contentWindowInsets = if (fullscreen.value) WindowInsets(0) else ScaffoldDefaults.contentWindowInsets,
         bottomBar = {
-            NavigationBar {
-                Tab.entries.forEach { tab ->
-                    val selected = currentDestination?.hierarchy?.any { it.hasRoute(tab.graph::class) } == true
-                    NavigationBarItem(
-                        selected = selected,
-                        onClick = { navController.selectTab(tab, alreadySelected = selected) },
-                        icon = { Icon(painterResource(tab.icon), contentDescription = null) },
-                        label = { Text(stringResource(tab.label)) },
+            if (fullscreen.value) return@Scaffold
+            Column {
+                // Hidden on the page of the video that is playing: that page shows the full player.
+                val playingPageOpen = backStackEntry?.takeIf { it.destination.hasRoute(VideoRoute::class) }
+                    ?.toRoute<VideoRoute>()?.id
+                controller?.let { player ->
+                    MiniPlayerSlot(
+                        player = player,
+                        hiddenForVideoId = playingPageOpen,
+                        onOpen = actions.openVideo,
+                        onClose = playerConnection::stop,
                     )
+                }
+                NavigationBar {
+                    Tab.entries.forEach { tab ->
+                        val selected = currentDestination?.hierarchy?.any { it.hasRoute(tab.graph::class) } == true
+                        NavigationBarItem(
+                            selected = selected,
+                            onClick = { navController.selectTab(tab, alreadySelected = selected) },
+                            icon = { Icon(painterResource(tab.icon), contentDescription = null) },
+                            label = { Text(stringResource(tab.label)) },
+                        )
+                    }
                 }
             }
         },
     ) { padding ->
-        NavHost(
-            navController = navController,
-            startDestination = HomeGraph,
-            modifier = Modifier.padding(padding).consumeWindowInsets(padding),
-        ) {
-            navigation<HomeGraph>(startDestination = HomeRoute) {
-                composable<HomeRoute> {
-                    HomeScreen(actions, onOpenExtractorDebug = { navController.navigate(ExtractorDebugRoute) })
+        CompositionLocalProvider(LocalFullscreen provides fullscreen) {
+            NavHost(
+                navController = navController,
+                startDestination = HomeGraph,
+                modifier = Modifier.padding(padding).consumeWindowInsets(padding),
+            ) {
+                navigation<HomeGraph>(startDestination = HomeRoute) {
+                    composable<HomeRoute> {
+                        HomeScreen(actions, onOpenExtractorDebug = { navController.navigate(ExtractorDebugRoute) })
+                    }
+                    composable<ExtractorDebugRoute> { ExtractorDebugScreen(onBack = navController::popBackStack) }
+                    browseDestinations(navController, actions)
                 }
-                composable<ExtractorDebugRoute> { ExtractorDebugScreen(onBack = navController::popBackStack) }
-                browseDestinations(navController, actions)
-            }
-            navigation<SearchGraph>(startDestination = SearchRoute) {
-                composable<SearchRoute> { SearchScreen(actions) }
-                browseDestinations(navController, actions)
-            }
-            navigation<DownloadsGraph>(startDestination = DownloadsRoute) {
-                composable<DownloadsRoute> {
-                    PlaceholderScreen(stringResource(R.string.nav_downloads), stringResource(R.string.downloads_placeholder))
+                navigation<SearchGraph>(startDestination = SearchRoute) {
+                    composable<SearchRoute> { SearchScreen(actions) }
+                    browseDestinations(navController, actions)
                 }
-            }
-            navigation<LibraryGraph>(startDestination = LibraryRoute) {
-                composable<LibraryRoute> {
-                    PlaceholderScreen(stringResource(R.string.nav_library), stringResource(R.string.library_placeholder))
+                navigation<DownloadsGraph>(startDestination = DownloadsRoute) {
+                    composable<DownloadsRoute> {
+                        PlaceholderScreen(stringResource(R.string.nav_downloads), stringResource(R.string.downloads_placeholder))
+                    }
                 }
-                browseDestinations(navController, actions)
+                navigation<LibraryGraph>(startDestination = LibraryRoute) {
+                    composable<LibraryRoute> {
+                        PlaceholderScreen(stringResource(R.string.nav_library), stringResource(R.string.library_placeholder))
+                    }
+                    browseDestinations(navController, actions)
+                }
             }
         }
     }
+}
+
+@Composable
+private fun MiniPlayerSlot(player: Player, hiddenForVideoId: String?, onOpen: (String) -> Unit, onClose: () -> Unit) {
+    val playingId = rememberPlayerObservation(player).mediaId ?: return
+    if (playingId == hiddenForVideoId) return
+    MiniPlayer(player, onOpen = onOpen, onClose = onClose)
 }
 
 /**

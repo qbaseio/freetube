@@ -34,11 +34,24 @@
     <string name="search_fill_query">Edit search</string>
 
     <!-- Video detail -->
-    <string name="video_player_coming">Playback arrives in the next milestone.</string>
     <string name="video_related">Related videos</string>
     <string name="video_chapters">Chapters</string>
     <string name="video_live">LIVE</string>
     <string name="video_short">SHORT</string>
+
+    <!-- Player -->
+    <string name="player_play">Play</string>
+    <string name="player_pause">Pause</string>
+    <string name="player_replay">Replay</string>
+    <string name="player_fullscreen">Full screen</string>
+    <string name="player_exit_fullscreen">Exit full screen</string>
+    <string name="player_quality_auto">Auto</string>
+    <string name="player_quality_auto_current">Auto (%1$s)</string>
+    <string name="player_close">Close player</string>
+    <string name="player_error">Playback failed.</string>
+    <string name="player_error_network">Playback stopped: network error.</string>
+    <string name="player_not_playable">This video has no stream the player can play.</string>
+    <string name="player_play_here">Play this video</string>
 
     <!-- Channel -->
     <string name="channel_tab_videos">Videos</string>

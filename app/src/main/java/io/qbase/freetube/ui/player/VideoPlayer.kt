@@ -1,0 +1,240 @@
+// Media3's Compose state holders (ContentFrame, button and progress states) are still @UnstableApi.
+@file:OptIn(UnstableApi::class)
+
+package io.qbase.freetube.ui.player
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SliderState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.media3.common.PlaybackException
+import androidx.annotation.OptIn
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.compose.ContentFrame
+import androidx.media3.ui.compose.state.rememberPlayPauseButtonState
+import androidx.media3.ui.compose.state.rememberProgressStateWithTickInterval
+import io.qbase.freetube.R
+import io.qbase.freetube.ui.format.formatDuration
+import kotlinx.coroutines.delay
+
+private const val CONTROLS_TIMEOUT_MS = 3_000L
+
+/**
+ * Video surface with tap-to-show controls: play/pause, seek bar, quality and full screen.
+ * [player] is the app's MediaController; the surface attaches to the service's ExoPlayer through it.
+ */
+@Composable
+fun VideoPlayer(
+    player: Player,
+    isFullscreen: Boolean,
+    onToggleFullscreen: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val observation = rememberPlayerObservation(player)
+    var controlsVisible by rememberSaveable { mutableStateOf(true) }
+
+    // Hide controls a few seconds after the last interaction, while playing.
+    LaunchedEffect(controlsVisible, observation.isPlaying) {
+        if (controlsVisible && observation.isPlaying) {
+            delay(CONTROLS_TIMEOUT_MS)
+            controlsVisible = false
+        }
+    }
+
+    Box(
+        modifier
+            .background(Color.Black)
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                controlsVisible = !controlsVisible
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        ContentFrame(player = player, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+
+        val error = observation.error
+        when {
+            error != null -> PlayerError(error, onRetry = { player.prepare(); player.play() })
+            observation.playbackState == Player.STATE_BUFFERING -> CircularProgressIndicator(color = Color.White)
+        }
+
+        AnimatedVisibility(
+            visible = controlsVisible && error == null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            Controls(player, observation, isFullscreen, onToggleFullscreen)
+        }
+    }
+}
+
+@Composable
+private fun Controls(
+    player: Player,
+    observation: PlayerObservation,
+    isFullscreen: Boolean,
+    onToggleFullscreen: () -> Unit,
+) {
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.4f))) {
+        val playPause = rememberPlayPauseButtonState(player)
+        if (observation.playbackState != Player.STATE_BUFFERING) {
+            IconButton(
+                onClick = playPause::onClick,
+                enabled = playPause.isEnabled,
+                modifier = Modifier.align(Alignment.Center).size(64.dp),
+            ) {
+                val ended = observation.playbackState == Player.STATE_ENDED
+                Icon(
+                    painterResource(
+                        when {
+                            ended -> R.drawable.ic_replay
+                            playPause.showPlay -> R.drawable.ic_play_arrow
+                            else -> R.drawable.ic_pause
+                        },
+                    ),
+                    contentDescription = stringResource(
+                        when {
+                            ended -> R.string.player_replay
+                            playPause.showPlay -> R.string.player_play
+                            else -> R.string.player_pause
+                        },
+                    ),
+                    tint = Color.White,
+                    modifier = Modifier.size(48.dp),
+                )
+            }
+        }
+
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 8.dp)) {
+            val progress = rememberProgressStateWithTickInterval(player, 500L)
+            val duration = progress.durationMs.coerceAtLeast(0)
+            val slider = remember { SliderState() }
+            // Follow playback, except while the user drags the thumb.
+            LaunchedEffect(progress.currentPositionMs, duration, slider.isDragging) {
+                if (!slider.isDragging) {
+                    slider.value =
+                        if (duration > 0) (progress.currentPositionMs.toFloat() / duration).coerceIn(0f, 1f) else 0f
+                }
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val shownPosition =
+                    if (slider.isDragging) (slider.value * duration).toLong() else progress.currentPositionMs
+                Text(
+                    "${formatDuration(shownPosition / 1000)} / ${formatDuration(duration / 1000)}",
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(start = 8.dp),
+                )
+                Spacer(Modifier.weight(1f))
+                QualityButton(player, observation)
+                IconButton(onClick = onToggleFullscreen) {
+                    Icon(
+                        painterResource(if (isFullscreen) R.drawable.ic_fullscreen_exit else R.drawable.ic_fullscreen),
+                        contentDescription = stringResource(
+                            if (isFullscreen) R.string.player_exit_fullscreen else R.string.player_fullscreen,
+                        ),
+                        tint = Color.White,
+                    )
+                }
+            }
+            Slider(
+                state = slider,
+                onValueChange = { slider.value = it },
+                onValueChangeFinished = { player.seekTo((slider.value * duration).toLong()) },
+                enabled = duration > 0 && player.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM),
+                colors = SliderDefaults.colors(
+                    thumbColor = Color.White,
+                    activeTrackColor = Color(0xFFFF4E45),
+                    inactiveTrackColor = Color.White.copy(alpha = 0.3f),
+                ),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun QualityButton(player: Player, observation: PlayerObservation) {
+    val options = remember(observation.tracks) { observation.tracks.videoQualities() }
+    if (options.isEmpty()) return
+    val fixed = observation.trackParameters.fixedQuality(options)
+    var open by remember { mutableStateOf(false) }
+
+    Box {
+        val playing = options.firstOrNull { it.height == observation.videoHeight }?.label
+            ?: observation.videoHeight.takeIf { it > 0 }?.let { "${it}p" }
+        TextButton(onClick = { open = true }) {
+            Text(
+                fixed?.label ?: playing?.let { stringResource(R.string.player_quality_auto_current, it) }
+                    ?: stringResource(R.string.player_quality_auto),
+                color = Color.White,
+            )
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.player_quality_auto)) },
+                onClick = { player.selectQuality(null); open = false },
+                trailingIcon = { if (fixed == null) Text("✓") },
+            )
+            options.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(option.label) },
+                    onClick = { player.selectQuality(option); open = false },
+                    trailingIcon = { if (option == fixed) Text("✓") },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerError(error: PlaybackException, onRetry: () -> Unit) {
+    val network = error.errorCode in PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED..
+        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            stringResource(if (network) R.string.player_error_network else R.string.player_error),
+            color = Color.White,
+        )
+        OutlinedButton(onClick = onRetry) { Text(stringResource(R.string.action_retry), color = Color.White) }
+    }
+}

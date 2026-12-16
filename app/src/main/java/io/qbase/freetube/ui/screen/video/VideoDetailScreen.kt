@@ -1,11 +1,14 @@
 package io.qbase.freetube.ui.screen.video
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -31,7 +34,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.common.Player
 import io.qbase.freetube.R
+import io.qbase.freetube.ui.player.VideoPlayer
+import io.qbase.freetube.ui.player.rememberPlayerObservation
 import io.qbase.freetube.core.model.VideoDetail
 import io.qbase.freetube.ui.components.Avatar
 import io.qbase.freetube.ui.components.BrowseActions
@@ -53,6 +59,22 @@ fun VideoDetailScreen(
     viewModel: VideoDetailViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val controller by viewModel.controller.collectAsStateWithLifecycle()
+    val loaded = state as? VideoDetailUiState.Loaded
+    val playingHere = controller?.let { rememberPlayerObservation(it).mediaId } == loaded?.detail?.summary?.id &&
+        loaded != null
+    val fullscreen = rememberFullscreen(enabled = playingHere)
+
+    if (fullscreen.active && controller != null) {
+        VideoPlayer(
+            player = controller!!,
+            isFullscreen = true,
+            onToggleFullscreen = fullscreen::exit,
+            modifier = Modifier.fillMaxSize(),
+        )
+        return
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -69,17 +91,28 @@ fun VideoDetailScreen(
             when (val s = state) {
                 VideoDetailUiState.Loading -> FullScreenLoading()
                 is VideoDetailUiState.Error -> FullScreenError(s.error, onRetry = viewModel::load)
-                is VideoDetailUiState.Loaded -> VideoDetailContent(s.detail, actions)
+                is VideoDetailUiState.Loaded -> VideoDetailContent(
+                    detail = s.detail,
+                    actions = actions,
+                    player = {
+                        PlayerArea(
+                            state = s,
+                            controller = controller.takeIf { playingHere },
+                            onPlay = viewModel::play,
+                            onEnterFullscreen = fullscreen::enter,
+                        )
+                    },
+                )
             }
         }
     }
 }
 
 @Composable
-private fun VideoDetailContent(detail: VideoDetail, actions: BrowseActions) {
+private fun VideoDetailContent(detail: VideoDetail, actions: BrowseActions, player: @Composable () -> Unit) {
     val video = detail.summary
     LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
-        item(key = "player") { PlayerPlaceholder(detail) }
+        item(key = "player") { player() }
         item(key = "title") {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                 Text(video.title, style = MaterialTheme.typography.titleMedium)
@@ -136,22 +169,34 @@ private fun VideoDetailContent(detail: VideoDetail, actions: BrowseActions) {
     }
 }
 
-/** Stands in for the player until M2. */
+/** The player while this video plays; otherwise its thumbnail with a play button (or why it can't play). */
 @Composable
-private fun PlayerPlaceholder(detail: VideoDetail) {
-    Box(contentAlignment = Alignment.Center) {
-        VideoThumbnail(detail.summary.thumbnailUrl, Modifier.fillMaxWidth())
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+private fun PlayerArea(
+    state: VideoDetailUiState.Loaded,
+    controller: Player?,
+    onPlay: () -> Unit,
+    onEnterFullscreen: () -> Unit,
+) {
+    val modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+    if (controller != null) {
+        VideoPlayer(controller, isFullscreen = false, onToggleFullscreen = onEnterFullscreen, modifier = modifier)
+        return
+    }
+    Box(modifier.clickable(enabled = state.playable, onClick = onPlay), contentAlignment = Alignment.Center) {
+        VideoThumbnail(state.detail.summary.thumbnailUrl, Modifier.fillMaxWidth())
+        if (state.playable) {
             Icon(
                 painterResource(R.drawable.ic_play_circle),
-                contentDescription = null,
+                contentDescription = stringResource(R.string.player_play_here),
                 tint = Color.White.copy(alpha = 0.9f),
                 modifier = Modifier.size(64.dp),
             )
+        } else {
             Text(
-                stringResource(R.string.video_player_coming),
+                stringResource(R.string.player_not_playable),
                 color = Color.White,
                 style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.background(Color.Black.copy(alpha = 0.6f)).padding(8.dp),
             )
         }
     }

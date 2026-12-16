@@ -9,6 +9,7 @@ import io.qbase.freetube.core.model.VideoDetail
 import io.qbase.freetube.core.model.VideoStream
 import io.qbase.freetube.core.model.VideoSummary
 import org.schabi.newpipe.extractor.MediaFormat
+import org.schabi.newpipe.extractor.stream.AudioTrackType
 import org.schabi.newpipe.extractor.stream.Description
 import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.Stream
@@ -99,6 +100,7 @@ private fun NpAudioStream.toDomain() = AudioStream(
     bitrate = averageBitrate.takeIf { it > 0 } ?: bitrate,
     sampleRate = itagItem?.sampleRate?.takeIf { it > 0 },
     language = audioLocale?.toLanguageTag(),
+    isOriginalTrack = audioTrackType == null || audioTrackType == AudioTrackType.ORIGINAL,
     contentLength = itagItem?.contentLength?.takeIf { it > 0 },
     initRange = rangeOf(initStart, initEnd),
     indexRange = rangeOf(indexStart, indexEnd),

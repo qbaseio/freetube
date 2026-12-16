@@ -8,7 +8,7 @@ FreeTube is an Android app for browsing YouTube without a Google account. It dow
 
 **Read [docs/DESIGN.md](docs/DESIGN.md) before any non-trivial change.** It is the source of truth for architecture, the download pipeline, background-playback requirements and milestones. When a change alters the design, update DESIGN.md in the same change.
 
-Current state: milestones M0 (setup) and M1 (browsing) are done; M2 (playback) is next. See DESIGN.md §12.
+Current state: milestones M0 (setup), M1 (browsing) and M2 (playback) are done; M3 (ffmpeg) is next. See DESIGN.md §12.
 
 ## Build & run
 
@@ -24,6 +24,8 @@ Current state: milestones M0 (setup) and M1 (browsing) are done; M2 (playback) i
 - JDK 21 toolchain (resolved through foojay; see `gradle/gradle-daemon-jvm.properties`).
 - AGP 9.5 with **built-in Kotlin**: do not add the `org.jetbrains.kotlin.android` plugin.
 - `minSdk = targetSdk = 37`, compileSdk 37.1 (`minorApiLevel = 1`; Compose 1.13 and Coil 3.7 require it). You need an Android 17+ device or emulator (an AVD named `api37` exists on the dev machine). Don't add compat code for older APIs.
+- To test video on the emulator, start it with `-feature -HardwareDecoder`: its `c2.goldfish.*` hardware decoders need a host GPU and fail on a headless/SwiftShader emulator. Real devices aren't affected.
+- The Gradle daemon needs `-XX:MaxMetaspaceSize=1g` (set in `gradle.properties`); with less, KSP runs out of Metaspace.
 - Kotlin 2.5. Hilt's bundled metadata reader can't read Kotlin 2.5 classes, so `kotlin-metadata-jvm` is added to the `ksp` classpath at the Kotlin version. Bump it together with `kotlin`.
 - NewPipeExtractor comes from JitPack (repository restricted to `com.github.TeamNewPipe` in `settings.gradle.kts`).
 - Material 3 no longer bundles the icons library. Use vector drawables in `res/drawable/` (Material Symbols) with `painterResource`.
@@ -41,6 +43,8 @@ Kotlin, coroutines/Flow · Jetpack Compose + Material 3 · Navigation Compose ·
 - Extractor calls are blocking, so always run them on the injected `@IoDispatcher` (never hardcode `Dispatchers.IO` in classes, so tests can replace it).
 - `YoutubeExtractor` is the entry point to NewPipe; `FreeTubeApp` calls `init()` at startup. NewPipe's HTTP goes through `OkHttpNewPipeDownloader` on the app's single `OkHttpClient` with the shared `USER_AGENT`.
 - **The UI never owns the player.** Only `PlaybackService` (a `MediaSessionService`) holds the `ExoPlayer`. The UI uses a `MediaController` through `PlayerConnection`. Background playback depends on this.
+- Playback (DESIGN.md §7.3): the UI sends only a video id plus metadata; the service resolves it in `onAddMediaItems` into a `PlaybackPlan` (pure `planPlayback()`), and `FreeTubeMediaSourceFactory` plays adaptive video through a self-written DASH manifest (`buildDashManifest()`) holding one codec family. Keep both functions pure and tested.
+- Media3's Compose helpers (`ContentFrame`, button and progress states) are `@UnstableApi`: opt in with `@OptIn(UnstableApi::class)` (androidx.annotation), or lint fails.
 - Background playback depends on: a foreground service of type `mediaPlayback`, `setWakeMode(C.WAKE_MODE_NETWORK)`, audio focus handling and `setHandleAudioBecomingNoisy(true)`. Don't remove any of them.
 - Stream URLs expire (about 6h). Never persist them. Re-resolve on HTTP 403, both in the player and in the downloader.
 - Downloads: OkHttp fetches streams in ranged chunks to local temp files, then ffmpeg processes **local files only** (mux with `-c copy`, or transcode audio). Don't point ffmpeg at remote URLs.
