@@ -1,0 +1,80 @@
+{
+  "cli_version": "0.14.1",
+  "checkpoint_id": "01M9ZTBG911YSRR17NYW8Y4JV3",
+  "strategy": "manual-commit",
+  "branch": "dev",
+  "checkpoints_count": 3,
+  "files_touched": [
+    "CLAUDE.md",
+    "app/build.gradle.kts",
+    "app/schemas/io.qbase.freetube.data.db.AppDatabase/2.json",
+    "app/src/main/AndroidManifest.xml",
+    "app/src/main/java/io/qbase/freetube/MainActivity.kt",
+    "app/src/main/java/io/qbase/freetube/data/db/AppDatabase.kt",
+    "app/src/main/java/io/qbase/freetube/data/db/Downloads.kt",
+    "app/src/main/java/io/qbase/freetube/data/prefs/Settings.kt",
+    "app/src/main/java/io/qbase/freetube/data/repository/DownloadRepository.kt",
+    "app/src/main/java/io/qbase/freetube/di/AppModule.kt",
+    "app/src/main/java/io/qbase/freetube/di/DownloadModule.kt",
+    "app/src/main/java/io/qbase/freetube/di/PlayerModule.kt",
+    "app/src/main/java/io/qbase/freetube/download/ChunkedHttpDownloader.kt",
+    "app/src/main/java/io/qbase/freetube/download/DownloadEngine.kt",
+    "app/src/main/java/io/qbase/freetube/download/DownloadJobService.kt",
+    "app/src/main/java/io/qbase/freetube/download/DownloadModels.kt",
+    "app/src/main/java/io/qbase/freetube/download/DownloadNotifications.kt",
+    "app/src/main/java/io/qbase/freetube/download/DownloadScheduler.kt",
+    "app/src/main/java/io/qbase/freetube/download/DownloadSelection.kt",
+    "app/src/main/java/io/qbase/freetube/download/ffmpeg/ProcessFfmpegRunner.kt",
+    "app/src/main/java/io/qbase/freetube/download/storage/DownloadFileNames.kt",
+    "app/src/main/java/io/qbase/freetube/download/storage/DownloadFolder.kt",
+    "app/src/main/java/io/qbase/freetube/player/FreeTubeMediaSourceFactory.kt",
+    "app/src/main/java/io/qbase/freetube/player/PlaybackService.kt",
+    "app/src/main/java/io/qbase/freetube/player/PlayerConnection.kt",
+    "app/src/main/java/io/qbase/freetube/ui/download/DownloadSheet.kt",
+    "app/src/main/java/io/qbase/freetube/ui/download/FolderPicker.kt",
+    "app/src/main/java/io/qbase/freetube/ui/navigation/FreeTubeNavHost.kt",
+    "app/src/main/java/io/qbase/freetube/ui/screen/downloads/DownloadsScreen.kt",
+    "app/src/main/java/io/qbase/freetube/ui/screen/downloads/DownloadsViewModel.kt",
+    "app/src/main/java/io/qbase/freetube/ui/screen/video/VideoDetailScreen.kt",
+    "app/src/main/java/io/qbase/freetube/ui/screen/video/VideoDetailViewModel.kt",
+    "app/src/main/res/drawable/ic_folder.xml",
+    "app/src/main/res/values/strings.xml",
+    "app/src/test/java/io/qbase/freetube/download/ChunkedHttpDownloaderTest.kt",
+    "app/src/test/java/io/qbase/freetube/download/DownloadEngineTest.kt",
+    "app/src/test/java/io/qbase/freetube/download/DownloadSelectionTest.kt",
+    "app/src/test/java/io/qbase/freetube/download/RangeServer.kt",
+    "app/src/test/java/io/qbase/freetube/download/storage/DownloadFileNamesTest.kt",
+    "docs/DESIGN.md",
+    "gradle/libs.versions.toml"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 354,
+    "cache_creation_tokens": 311678,
+    "cache_read_tokens": 30543896,
+    "output_tokens": 168548,
+    "api_call_count": 177
+  },
+  "redaction": {
+    "replacements": 151,
+    "layers": {
+      "betterleaks": 3,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 137,
+      "key_context": 14,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
