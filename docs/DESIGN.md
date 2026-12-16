@@ -1,0 +1,456 @@
+# FreeTube for Android — Design Document
+
+Status: Draft v0.2 · Last updated: 2026-12-16
+
+## 1. Overview
+
+FreeTube is an Android app for browsing and watching YouTube content without a Google account. It has three core capabilities:
+
+1. **Browse**: search, trending, channels, playlists, related videos, local subscriptions and watch history.
+2. **Download**: save a video or audio-only track at a chosen resolution or bitrate. **ffmpeg** muxes the separate video and audio streams, and transcodes audio when the user picks a format or bitrate that YouTube does not serve directly.
+3. **Background playback**: video and audio keep playing when the screen turns off, the app goes to the background, or the user switches apps. Lock-screen and notification controls are included.
+
+### 1.1 Goals
+
+- Fast native UI (Jetpack Compose, Material 3).
+- No Google account, no tracking. All user data (subscriptions, history, downloads) stays on the device.
+- Reliable playback that keeps going when the screen is off, the app is backgrounded or the device enters Doze.
+- Resumable downloads that survive process death, with a user-selectable quality and format.
+- Clear module boundaries, so that the extraction backend (YouTube changes often) can be swapped or updated in isolation.
+
+### 1.2 Non-goals (for v1)
+
+- Logging in to a Google account, uploading, commenting or liking.
+- Live-stream DVR and downloading live streams (live playback is a stretch goal).
+- Chromecast and Android TV/Auto UIs (Media3 makes these possible later).
+- Distribution through Google Play. YouTube's Terms of Service forbid downloading content, so Play would reject the app. Distribute it as an APK or through F-Droid instead.
+
+### 1.3 Legal and licensing notes
+
+- **NewPipeExtractor is GPL-3.0**, so the app as a whole must be GPL-3.0 compatible. Add a `LICENSE` (GPL-3.0) before the first release.
+- **ffmpeg** is LGPL-2.1+, or GPL if built with GPL components such as libx264. Both are fine under GPL-3.0. Ship the ffmpeg build configuration and source offer with the app (Settings → Open-source licenses).
+- Add a disclaimer in the app: users are responsible for complying with YouTube's ToS and copyright law in their jurisdiction.
+
+---
+
+## 2. Platform & tech stack
+
+| Concern | Choice | Notes |
+|---|---|---|
+| Language | Kotlin 2.2 (JVM toolchain 21) | Coroutines + Flow everywhere; no RxJava in app code. |
+| Build | AGP 9.5 (built-in Kotlin), Gradle version catalog | `gradle/libs.versions.toml` is the single source of versions. |
+| SDK | `minSdk = 37`, `targetSdk = 37`, `compileSdk = 37` | Very high minSdk: no compat shims needed, but the app only runs on Android 17+. Revisit if wider reach is wanted. |
+| UI | Jetpack Compose + Material 3, Navigation Compose | Single-activity. |
+| DI | Hilt | `@HiltAndroidApp`, `@AndroidEntryPoint`, `@HiltWorker`. |
+| Extraction | [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor) (JitPack) | Resolves search, channels, playlists, comments, and stream URLs (DASH/progressive/HLS). |
+| HTTP | OkHttp 5 | Shared client for the extractor `Downloader`, the image loader and the download engine. |
+| Playback | AndroidX Media3 (ExoPlayer + `MediaSessionService` + `media3-ui-compose`) | Background playback, notification and lock-screen controls. |
+| Media processing | ffmpeg, a self-built native binary (see §6.3) | Mux, remux and audio transcode. |
+| Persistence | Room (structured data) + DataStore (preferences) | |
+| Images | Coil 3 (OkHttp network fetcher) | |
+| Background work | JobScheduler **user-initiated data transfer (UIDT)** jobs for downloads | See §6.5. |
+| Tests | JUnit 4, Turbine, MockK, Robolectric, Compose UI tests | |
+
+---
+
+## 3. High-level architecture
+
+Layered, unidirectional data flow (UDF): **UI → ViewModel → Repository → Data sources**.
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│ UI (Compose screens)                                            │
+│  Home · Search · Channel · Playlist · VideoDetail/Player ·      │
+│  Downloads · Library(Subscriptions/History) · Settings          │
+└──────────────┬──────────────────────────────────┬───────────────┘
+               │ StateFlow<UiState> / events      │ MediaController
+┌──────────────▼───────────────┐   ┌──────────────▼───────────────┐
+│ ViewModels (Hilt)            │   │ PlaybackService              │
+└──────────────┬───────────────┘   │ (MediaSessionService +       │
+               │                   │  ExoPlayer, foreground,      │
+┌──────────────▼───────────────┐   │  mediaPlayback type)         │
+│ Repositories                 │   └──────────────┬───────────────┘
+│  VideoRepository             │                  │
+│  ChannelRepository           │◄─────────────────┘ resolve streams
+│  SearchRepository            │
+│  DownloadRepository          │──────► DownloadJobService (UIDT)
+│  LibraryRepository           │            │  ├─ ChunkedHttpDownloader
+└──────┬───────────────┬───────┘            │  └─ FfmpegRunner
+       │               │                    │
+┌──────▼──────┐ ┌──────▼──────┐      ┌──────▼──────┐
+│ Extractor   │ │ Room / Data │      │ ffmpeg      │
+│ (NewPipe +  │ │ Store       │      │ (native)    │
+│  OkHttp)    │ └─────────────┘      └─────────────┘
+└─────────────┘
+```
+
+### 3.1 Package layout (single `:app` module to start)
+
+```
+io.qbase.freetube
+├── FreeTubeApp.kt                 // @HiltAndroidApp, NewPipe init
+├── MainActivity.kt                // single activity, NavHost
+├── di/                            // Hilt modules (network, db, player, ffmpeg)
+├── core/
+│   ├── network/                   // OkHttp client, NewPipe Downloader impl
+│   ├── model/                     // domain models (VideoSummary, StreamOption, …)
+│   └── util/                      // Result wrappers, formatting, dispatchers
+├── data/
+│   ├── extractor/                 // NewPipe wrappers → domain models (only place NewPipe types appear)
+│   ├── db/                        // Room: entities, DAOs, AppDatabase
+│   ├── prefs/                     // DataStore settings
+│   ├── sponsorblock/              // SponsorBlock API client (M7)
+│   └── repository/                // *Repository implementations
+├── player/
+│   ├── PlaybackService.kt         // MediaSessionService
+│   ├── PlayerFactory.kt           // ExoPlayer configuration
+│   ├── MediaSourceResolver.kt     // StreamOption → MediaSource (DASH/merging/progressive)
+│   └── PlayerConnection.kt        // MediaController wrapper for UI
+├── download/
+│   ├── DownloadJobService.kt      // JobService for UIDT jobs
+│   ├── DownloadScheduler.kt       // enqueue/cancel/pause
+│   ├── ChunkedHttpDownloader.kt   // ranged, resumable HTTP
+│   ├── ffmpeg/                    // FfmpegRunner, command builders, progress parser
+│   └── storage/                   // download-folder grant (SAF) + export
+└── ui/
+    ├── theme/
+    ├── navigation/
+    ├── components/                // VideoCard, Thumbnail, QualityPicker, MiniPlayer…
+    └── screen/<feature>/          // <Feature>Screen.kt + <Feature>ViewModel.kt
+```
+
+If build times grow or the extractor needs isolating, split into Gradle modules along these boundaries: `:core`, `:data`, `:player`, `:download`, `:feature-*`.
+
+**Rule:** NewPipeExtractor types never leave `data/extractor`. Everything above that layer uses the domain models in `core/model`. YouTube breaks extraction regularly, and this rule means a fix (a library bump or patch) touches only that one package.
+
+---
+
+## 4. Domain model (core)
+
+```kotlin
+data class VideoSummary(
+    val id: String, val title: String, val channelName: String, val channelId: String?,
+    val thumbnailUrl: String?, val durationSec: Long?, val viewCount: Long?,
+    val uploadedText: String?, val isLive: Boolean,
+)
+
+data class VideoDetail(
+    val summary: VideoSummary, val description: String, val likeCount: Long?,
+    val streams: StreamSet, val related: List<VideoSummary>, val chapters: List<Chapter>,
+)
+
+data class StreamSet(
+    val videoOnly: List<VideoStream>,   // DASH adaptive (high quality, no audio)
+    val audioOnly: List<AudioStream>,   // DASH adaptive audio
+    val muxed: List<VideoStream>,       // progressive (≤360p typically, has audio)
+    val dashManifestUrl: String?, val hlsUrl: String?,
+    val expiresAtEpochMs: Long,         // URLs expire (~6h); re-resolve after
+)
+
+data class VideoStream(val url: String, val itag: Int, val container: Container,
+    val codec: String, val width: Int, val height: Int, val fps: Int, val bitrate: Int,
+    val contentLength: Long?, val initRange: LongRange?, val indexRange: LongRange?)
+
+data class AudioStream(val url: String, val itag: Int, val container: Container,
+    val codec: String, val bitrate: Int, val sampleRate: Int?, val language: String?,
+    val contentLength: Long?, val initRange: LongRange?, val indexRange: LongRange?)
+```
+
+---
+
+## 5. Browsing
+
+### 5.1 Screens
+
+| Screen | Data source | Notes |
+|---|---|---|
+| Home / Trending | NewPipe kiosk (`Trending`) + feed from local subscriptions | Feed = latest uploads from subscribed channels (channel RSS/tab, cached in Room, refreshed on pull / periodically). |
+| Search | NewPipe `SearchExtractor` + suggestions | Filters: videos/channels/playlists, sort, duration. Paging 3. |
+| Channel | `ChannelInfo` + tabs (videos, shorts, playlists) | Subscribe button (local). |
+| Playlist | `PlaylistInfo` | "Download all" (v1.1). |
+| Video detail | `StreamInfo` | Player, title/meta, description, chapters, related, **Download** button. |
+| Downloads | Room `downloads` table | Progress, pause/resume/cancel, play offline. |
+| Library | Room | Subscriptions, history, local playlists. |
+| Settings | DataStore | Default quality (Wi-Fi/mobile), download location/format, background-play behavior, theme. |
+
+### 5.2 Paging & caching
+
+- Use Paging 3 with a `PagingSource` that wraps NewPipe's `Page` continuation tokens.
+- Cache `VideoDetail` in memory (LRU, keyed by id) until `expiresAtEpochMs`. Never persist stream URLs long-term.
+- Extractor calls are blocking: always run them on `Dispatchers.IO`.
+
+### 5.3 Error handling
+
+Map extractor exceptions to typed errors: `AgeRestricted`, `GeoBlocked`, `Unavailable`, `ExtractionBroken`, `Network`. `ExtractionBroken` shows a message suggesting the user update the app.
+
+---
+
+## 6. Downloads with ffmpeg
+
+### 6.1 Why ffmpeg is needed
+
+YouTube serves high resolutions (above roughly 360p) as **separate DASH streams**: a video-only stream and an audio-only stream. To produce a single playable file the app must:
+
+1. download both streams, then
+2. **mux** them into one container (`-c copy`, with no re-encode, so it is fast and lossless).
+
+For audio downloads the user can pick a format and bitrate YouTube does not serve directly (for example MP3 192 kbps). That requires **transcoding** with ffmpeg.
+
+### 6.2 User-facing options
+
+When the user taps **Download**, a bottom sheet offers:
+
+- **Video**: each available resolution/fps (e.g. 2160p60, 1440p, 1080p60, 1080p, 720p, 480p, 360p, 240p, 144p), showing the codec (AV1 / VP9 / H.264) and the estimated size. The best audio stream is muxed in automatically.
+  - Output container: MP4 (H.264/AV1 + AAC/Opus) or MKV/WebM (VP9/AV1 + Opus). The app picks a compatible container automatically, and the user can override it in Settings.
+- **Audio only**:
+  - *Original* (no re-encode): M4A/AAC ~128 kbps or WebM/Opus ~50/70/160 kbps, whatever the source offers. Fast, lossless.
+  - *Converted*: MP3 (128/192/256/320 kbps), AAC/M4A (96/128/192/256 kbps), Opus (64/96/128/160 kbps). Transcoded by ffmpeg. The UI notes that upsampling above the source bitrate does not add quality.
+- Options: embed thumbnail as cover art (audio), embed metadata (title, artist=channel, date), save subtitles (v1.1).
+
+### 6.3 Shipping ffmpeg
+
+FFmpegKit, the common Android wrapper, was **retired in 2025** and its prebuilt binaries were removed. Plan:
+
+1. **Build ffmpeg ourselves** with the NDK for `arm64-v8a` and `x86_64` (emulator). Keep the build scripts in `tools/ffmpeg/` with a pinned ffmpeg version.
+   - Use a minimal configure: `--disable-everything` plus only the needed demuxers, muxers, parsers and decoders (mov/mp4, matroska/webm, mp3, ogg; aac, opus, vorbis, mp3, flac decoders) and encoders (`libmp3lame`, native `aac`, `libopus`), the protocol `file`, bitstream filters (`aac_adtstoasc`, …), and filters (`aresample`). This keeps it around 3–6 MB per ABI.
+   - The build must use **16 KB page alignment** (`-Wl,-z,max-page-size=16384`), which recent Android versions require.
+   - Prefer an LGPL build: avoid libx264 (no video encoding is needed).
+2. **Packaging**: build ffmpeg as an executable named `libffmpeg.so`, put it under `app/src/main/jniLibs/<abi>/`, and set `packaging.jniLibs.useLegacyPackaging = true` so it is extracted to `nativeLibraryDir`. That is the one app location that is allowed to hold executables on modern Android. Run it with `ProcessBuilder`.
+   - The alternative is to link libav* through JNI and call `ffmpeg_main`. That is more work and harder to cancel safely. The process approach isolates crashes and makes cancellation a simple `Process.destroy()`.
+3. Wrap it behind an interface so the implementation can be swapped (for example for a maintained FFmpegKit fork, or Media3 `Transformer` for the pure-mux case):
+
+```kotlin
+interface FfmpegRunner {
+    /** Emits progress 0..1 and completes, or throws FfmpegException with stderr tail. */
+    fun run(args: List<String>, expectedDurationMs: Long?): Flow<FfmpegProgress>
+}
+```
+
+Parse progress with `-progress pipe:1 -nostats`: read the `out_time_us=` lines and divide by the known duration.
+
+### 6.4 Download pipeline
+
+```
+Enqueue (UI) ─► DownloadRepository.insert(QUEUED) ─► DownloadScheduler.schedule(UIDT job)
+      │
+DownloadJobService.onStartJob
+  1. Resolve   : fetch fresh StreamInfo (URLs expire), pick streams matching the saved spec
+  2. Fetch     : ChunkedHttpDownloader → cache/dl/<id>/video.part, audio.part
+                 • HTTP Range requests in ~10 MB chunks (avoids throttling of large single requests)
+                 • parallel video+audio, resumable (persist bytes done in Room)
+                 • on 403/410 → re-resolve URLs once, then continue from offset
+  3. Process   : FfmpegRunner
+                 • mux:  ffmpeg -i video.part -i audio.part -map 0:v -map 1:a -c copy
+                                -movflags +faststart -metadata title=… out.mp4
+                 • audio original: ffmpeg -i audio.part -vn -c copy out.m4a  (or .opus/.webm)
+                 • audio convert:  ffmpeg -i audio.part -vn -c:a libmp3lame -b:a 192k
+                                   [-i cover.jpg -map 0:a -map 1 -id3v2_version 3] out.mp3
+  4. Export    : copy the output into the user's download folder (§6.7) via
+                 DocumentFile.createFile → ContentResolver.openOutputStream;
+                 Video/ or Audio/ subfolder; store the document Uri in Room
+  5. Cleanup   : delete temp dir; mark COMPLETED; post completion notification
+```
+
+ffmpeg always writes its output to the app's cache directory first, because it cannot write to a `content://` Uri. Step 4 then copies the finished file into the user's folder, so a crash never leaves half-written files there.
+
+Why the app downloads first and does not point ffmpeg at the URLs: ffmpeg's HTTP client is easily throttled by YouTube, cannot resume across process death, and is hard to report progress for. Our own OkHttp downloader handles ranges, retries, URL refresh and per-byte progress. ffmpeg only ever reads local files, which also lets us build it with only the `file` protocol, so no TLS is needed in the ffmpeg build.
+
+### 6.5 Running downloads in the background
+
+- Run downloads as a **JobScheduler user-initiated data transfer (UIDT) job** (`JobInfo.Builder#setUserInitiated(true)`, `RUN_USER_INITIATED_JOBS` permission, network constraint). This is the platform-recommended mechanism for user-started transfers. It shows a required notification and is not subject to the time limit that applies to `dataSync` foreground services.
+- One job per download, and the scheduler caps concurrency (default 2, configurable).
+- `onStopJob` (e.g. the network drops): persist offsets and return `true` to reschedule.
+- Pause = cancel the job and keep the partial files. Resume = schedule again.
+- The ffmpeg step also runs inside the job. If the job is stopped mid-mux, it re-runs from scratch, because muxing is fast and idempotent.
+
+### 6.6 Room schema (downloads)
+
+```
+downloads(
+  id PK, video_id, title, channel, thumbnail_url, duration_ms,
+  kind (VIDEO|AUDIO), spec_json            -- requested height/fps/codec or audio format+bitrate
+  status (QUEUED|RESOLVING|DOWNLOADING|PROCESSING|PAUSED|COMPLETED|FAILED|CANCELED),
+  video_bytes_done, video_bytes_total, audio_bytes_done, audio_bytes_total,
+  process_progress REAL, output_uri, output_size, error_message, created_at, updated_at
+)
+```
+
+### 6.7 Download folder and storage permission
+
+Downloads go into **a separate folder the user picks**, not into the shared Movies and Music collections. The app gets access to that folder through the Storage Access Framework:
+
+1. **First download**: before enqueuing, if no folder has been granted yet, show a short explanation ("FreeTube needs a folder to save downloads. We suggest Download/FreeTube."). Then launch the system folder picker (`ActivityResultContracts.OpenDocumentTree`), opened at `Download/` when possible.
+2. **Persist the grant**: call `contentResolver.takePersistableUriPermission(uri, READ | WRITE)` and store the tree Uri in DataStore (`download.folderUri`). The grant survives reboots and app updates.
+3. **Layout inside the folder**: `Video/` and `Audio/` subfolders, created on demand. File names are `<title> [<videoId>].<ext>`, with characters that are illegal in file names replaced.
+4. **Lost access**: before each export, check `contentResolver.persistedUriPermissions` and that the folder still exists. If the grant is gone (the user revoked it or deleted the folder), mark the download `FAILED` with the reason `FolderAccessLost` and let the user pick a folder again from a notification action or the Downloads screen. Do not lose the processed file: it stays in the cache until it has been exported or the download is canceled.
+5. **Change folder**: Settings → Download folder re-runs the picker. Existing downloads stay where they are, and only new downloads use the new folder.
+
+Why SAF and not "All files access" (`MANAGE_EXTERNAL_STORAGE`): the folder picker is the system's permission prompt for this exact case. It grants access to one folder only, needs no special manifest permission, and works the same on every device. "All files access" would grant much more than the app needs.
+
+Offline playback reads the stored document Uri through `ContentResolver`, so playback works without any further permission.
+
+---
+
+## 7. Playback & background play
+
+### 7.1 Components
+
+- **`PlaybackService : MediaSessionService`** owns one `ExoPlayer` and one `MediaSession`. It is declared with `android:foregroundServiceType="mediaPlayback"` and needs these permissions: `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `POST_NOTIFICATIONS`, `WAKE_LOCK`.
+- The UI talks to the player **only through a `MediaController`** (`PlayerConnection`). The Activity never owns the player. That is what lets playback survive the Activity being destroyed, the screen turning off and the app being swiped from recents (configurable).
+- Media3 automatically posts the media notification and starts and stops the foreground state while the player is playing. Lock-screen, Bluetooth and headset controls come from the `MediaSession`.
+
+### 7.2 Keep playing with the screen off: checklist
+
+| Requirement | How |
+|---|---|
+| Process stays alive | Foreground `mediaPlayback` service (Media3 handles `startForeground`). |
+| CPU and Wi-Fi stay awake | `player.setWakeMode(C.WAKE_MODE_NETWORK)` (holds partial wake lock + Wi-Fi lock while playing). |
+| Audio focus | `setAudioAttributes(AudioAttributes(USAGE_MEDIA, AUDIO_CONTENT_TYPE_MOVIE), handleAudioFocus = true)`. |
+| Headphones unplugged | `setHandleAudioBecomingNoisy(true)`. |
+| Background mode | User setting with two values, applied when the UI goes to the background or the screen turns off (`ProcessLifecycleOwner` `ON_STOP`) and reversed on `ON_START`:<br>• **Audio only** (default, saves data): disable the video track with `trackSelectionParameters.setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)`. ExoPlayer stops fetching video segments and plays audio only.<br>• **Keep video**: change nothing. ExoPlayer **keeps downloading and decoding video segments with the screen off**, so the picture is there immediately, without rebuffering, when the user returns. The wake and Wi-Fi locks from `WAKE_MODE_NETWORK` keep the loading going. The video surface is detached while not visible, which ExoPlayer handles. |
+| Swipe from recents | `onTaskRemoved`: keep playing if the setting allows, otherwise `stopSelf()` when paused. |
+| Expired stream URLs during a long session | On `PlaybackException` with HTTP 403, re-resolve `StreamInfo`, rebuild the `MediaSource` and restore the position. |
+| Picture-in-picture | `android:supportsPictureInPicture="true"` + `setPictureInPictureParams(autoEnterEnabled=true)` while playing video. |
+| Sleep timer (v1.1) | Coroutine in the service that pauses after N minutes or at end of track. |
+
+### 7.3 Media sources
+
+- **Adaptive (default)**: build a `MergingMediaSource` from a DASH video-only `ProgressiveMediaSource` (or a DASH manifest synthesized from the itag init/index ranges) and an audio-only source. Prefer a synthesized `DashMediaSource` so ExoPlayer's adaptive track selection can switch qualities mid-stream.
+- **Fallback**: progressive muxed stream (≤360p).
+- **Live**: HLS URL → `HlsMediaSource`.
+- **Offline**: a completed download plays from its `output_uri` through the same service, so downloaded files also get background play.
+- Use one `OkHttpDataSource.Factory` with the same User-Agent the extractor uses. Wrap it in Media3's `SimpleCache` (~250 MB) for seek-back.
+
+### 7.4 Queue
+
+The `MediaSession` playlist is the queue: "play next", "add to queue", auto-play related (setting). `MediaItem.mediaId = videoId`, and `MediaMetadata` holds the title, artist (channel) and artwork URI (the thumbnail). Resolving stream URLs is deferred to just before an item plays, through a `MediaSource.Factory` wrapper, so URLs never expire while sitting in the queue.
+
+---
+
+## 8. UI/UX notes
+
+- Bottom nav: **Home**, **Search**, **Downloads**, **Library**. Settings is reached from the top bar.
+- A persistent **mini-player** above the bottom nav, bound to `PlayerConnection` state. Tapping it expands to the full player (shared-element transition).
+- Video detail: player on top (16:9; fullscreen on rotate or tap), then the action row: **Download · Add to queue · Share · Subscribe · Audio-only toggle**.
+- Quality picker in the player (Auto / list of heights) and a separate download-quality sheet (§6.2).
+- Dynamic color (Material You), light/dark themes, edge-to-edge.
+
+---
+
+## 9. Permissions & manifest
+
+```xml
+<uses-permission android:name="android.permission.INTERNET" />
+<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+<uses-permission android:name="android.permission.WAKE_LOCK" />
+<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+<uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
+
+<service android:name=".player.PlaybackService"
+    android:exported="true"
+    android:foregroundServiceType="mediaPlayback">
+  <intent-filter><action android:name="androidx.media3.session.MediaSessionService" /></intent-filter>
+</service>
+
+<service android:name=".download.DownloadJobService"
+    android:permission="android.permission.BIND_JOB_SERVICE"
+    android:exported="false" />
+```
+
+No storage permission goes in the manifest: access to the download folder is granted at runtime through the system folder picker (§6.7). Request `POST_NOTIFICATIONS` at runtime, the first time the user plays or downloads something.
+
+Also handle share/open intents for `youtube.com/watch`, `youtu.be`, `youtube.com/shorts`, `/playlist`, `/@channel`, so that "Share → FreeTube" works.
+
+---
+
+## 10. Settings (DataStore)
+
+| Key | Default |
+|---|---|
+| `playback.defaultQualityWifi` / `Mobile` | 1080p / 480p |
+| `playback.backgroundMode` | AUDIO_ONLY (disable video track when not visible); KEEP_VIDEO keeps loading video with the screen off |
+| `playback.keepPlayingOnTaskRemoved` | true |
+| `playback.autoplayRelated` | false |
+| `download.folderUri` | unset (the folder picker runs on first download) |
+| `download.defaultVideoHeight` | 1080 |
+| `download.preferredVideoCodec` | H264 (max compatibility) |
+| `download.defaultAudioFormat` | M4A_ORIGINAL |
+| `download.maxConcurrent` | 2 |
+| `download.wifiOnly` | false |
+| `download.embedThumbnail` / `embedMetadata` | true / true |
+| `sponsorblock.enabled` | false (opt-in, M7) |
+| `sponsorblock.categoryActions` | sponsor=AUTO_SKIP, selfpromo/interaction/intro/outro=SHOW_BUTTON, others=OFF |
+| `ui.theme` | SYSTEM |
+
+---
+
+## 11. Testing strategy
+
+- **Unit**: ffmpeg command builders (pure functions: spec → args), ffmpeg progress parser, stream-selection logic (spec + `StreamSet` → chosen streams), domain mappers (use NewPipe fixtures), and the download state machine.
+- **Integration (Robolectric/instrumented)**: Room DAOs, `ChunkedHttpDownloader` against `MockWebServer` (ranges, 403 → refresh, resume), and `FfmpegRunner` on device with small fixture files in `androidTest/assets`.
+- **Manual playback checklist**: screen off for 10+ min, Doze (`adb shell dumpsys deviceidle force-idle`), swipe from recents, Bluetooth controls, headphone unplug, incoming call (audio focus), and switching between offline and online items in the queue.
+- **Extractor smoke test** (CI nightly, network): resolve a few known video ids. A failure here means YouTube changed something and a NewPipeExtractor update is needed.
+
+---
+
+## 12. Milestones
+
+| # | Scope | Exit criteria |
+|---|---|---|
+| M0 | Project setup: Hilt, Room, DataStore, OkHttp, Coil, Navigation, NewPipe init + `Downloader` | App launches; NewPipe resolves a video id in a debug screen. |
+| M1 | Browse: trending, search (paging), video detail, channel, playlist | Navigation between all browse screens works. |
+| M2 | Playback: `PlaybackService`, `MediaController`, merged DASH sources, mini/full player, quality picker | Plays 1080p; **continues with screen off for 30 min**; lock-screen controls work. |
+| M3 | ffmpeg: NDK build scripts, `libffmpeg.so` packaging, `FfmpegRunner` + progress | Muxes fixture files on device for arm64 and x86_64. |
+| M4 | Downloads: UIDT job, chunked downloader, mux/transcode, folder picker + export to the user's folder, Downloads screen | Downloads 1080p MP4 and MP3 192k into the chosen folder; resumes after airplane mode; revoked folder access is reported; plays offline in background. |
+| M5 | Library: subscriptions feed, history, local playlists, queue | Subscribed channel uploads appear in Home. |
+| M6 | Polish: PiP, sleep timer, share intents, settings, error states, licenses screen | Release APK built with R8; manual checklist passes. |
+| M7 | SponsorBlock (§14) | Sponsor segments auto-skip during playback, also with the screen off; segments shown on the seek bar. |
+
+---
+
+## 13. Risks & open questions
+
+| Risk | Mitigation |
+|---|---|
+| YouTube changes break extraction (signature/n-param, PO tokens) | Isolate it in `data/extractor`, follow NewPipeExtractor releases, and allow a quick dependency bump. Consider an in-app "update available" check against GitHub releases. |
+| Stream throttling / 403 mid-download | Chunked range requests, a consistent User-Agent, and re-resolving URLs on 403. |
+| ffmpeg build maintenance | Pin the version, script the build in `tools/ffmpeg/`, and keep the binary small. |
+| APK size | Per-ABI splits (`arm64-v8a`, `x86_64`) and a minimal ffmpeg configure. |
+| minSdk 37 limits the install base | Intentional for now. Lowering it later mostly affects UIDT (API 34+) and foreground-service-type APIs (API 29+/34+). |
+| Battery use in background | Audio-only background mode by default, and wake locks held only while actually playing (Media3 handles this). "Keep video" mode uses more battery and data; say so in the setting's description. |
+| User revokes folder access | Check the grant before each export; keep the file in cache and ask the user to pick a folder again (§6.7). |
+
+Decisions (resolved 2026-12-16):
+1. "Keep video" background mode keeps downloading video segments with the screen off (§7.2).
+2. Downloads go to a separate folder the user grants access to through the system folder picker, not to MediaStore collections (§6.7).
+3. SponsorBlock is on the roadmap as M7 (§14). Return YouTube Dislike is not planned.
+
+---
+
+## 14. SponsorBlock (roadmap, M7)
+
+[SponsorBlock](https://sponsor.ajay.app) is a crowd-sourced database of segments in YouTube videos (sponsor reads, self-promotion, intros, outros, …). FreeTube uses it to skip those segments.
+
+### 14.1 Fetching segments
+
+- Use the privacy-preserving endpoint: `GET https://sponsor.ajay.app/api/skipSegments/<first 4 hex chars of sha256(videoId)>?categories=[…]`. The server returns segments for every video whose hash starts with that prefix, and the app keeps only the one matching the video id. The server never learns which video is being watched.
+- Implement it in `data/sponsorblock/` (an OkHttp client plus `SponsorBlockRepository`) and map the results to the domain model `SkipSegment(startMs, endMs, category, actionType)`.
+- Fetch in parallel with `StreamInfo` when a video is resolved. A failure or timeout (2 s) just means no segments. Playback is never blocked on SponsorBlock.
+- Cache results in memory per video id for the session.
+- The server URL is configurable in settings, for self-hosted mirrors.
+
+### 14.2 Skipping in the player
+
+- Skipping happens **inside `PlaybackService`**, not in the UI, so it works with the screen off and in the background. For each `AUTO_SKIP` segment, schedule a `PlayerMessage` at `startMs` (`player.createMessage { … seekTo(endMs) }`, delivered on the playback thread). Reschedule when the user seeks.
+- Show a short "Skipped sponsor" toast or snackbar with **Undo** when the UI is visible. With the screen off, skip silently.
+- `SHOW_BUTTON` categories show a "Skip intro"-style button in the player while the position is inside the segment.
+- Draw segments on the seek bar, colored by category.
+- Segments that end within 1 s of the video's end are ignored, so a skip never jumps straight past the end.
+
+### 14.3 Settings and attribution
+
+- Off by default; enabled in Settings → SponsorBlock, with an action per category (auto-skip / show button / off). See §10.
+- SponsorBlock data is licensed CC BY-NC-SA 4.0: credit it in the licenses screen.
+- Later (not M7): optionally cut sponsor segments out of downloads with ffmpeg (`-ss`/`-to` + concat demuxer), and let users submit segments.
