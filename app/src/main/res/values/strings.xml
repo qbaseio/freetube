@@ -1,3 +1,19 @@
 <resources>
     <string name="app_name">FreeTube</string>
+
+    <string name="action_back">Back</string>
+
+    <string name="home_placeholder">Browsing is coming in the next milestone.</string>
+
+    <string name="debug_extractor_title">Extractor debug</string>
+    <string name="debug_extractor_input_label">Video ID or URL</string>
+    <string name="debug_extractor_resolve">Resolve</string>
+
+    <string name="error_age_restricted">This video is age-restricted.</string>
+    <string name="error_geo_blocked">This video is not available in your country.</string>
+    <string name="error_unavailable">This video is unavailable.</string>
+    <string name="error_bot_check">YouTube is asking to confirm you are not a bot. Try again later or on another network.</string>
+    <string name="error_extraction_broken">YouTube changed something. An app update is needed.</string>
+    <string name="error_network">Network error. Check your connection.</string>
+    <string name="error_invalid_input">That is not a YouTube video ID or URL.</string>
 </resources>

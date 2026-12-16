@@ -37,9 +37,9 @@ FreeTube is an Android app for browsing and watching YouTube content without a G
 
 | Concern | Choice | Notes |
 |---|---|---|
-| Language | Kotlin 2.2 (JVM toolchain 21) | Coroutines + Flow everywhere; no RxJava in app code. |
+| Language | Kotlin 2.5 (JVM toolchain 21) | Coroutines + Flow everywhere; no RxJava in app code. |
 | Build | AGP 9.5 (built-in Kotlin), Gradle version catalog | `gradle/libs.versions.toml` is the single source of versions. |
-| SDK | `minSdk = 37`, `targetSdk = 37`, `compileSdk = 37` | Very high minSdk: no compat shims needed, but the app only runs on Android 17+. Revisit if wider reach is wanted. |
+| SDK | `minSdk = 37`, `targetSdk = 37`, `compileSdk = 37.1` | Very high minSdk: no compat shims needed, but the app only runs on Android 17+. Revisit if wider reach is wanted. |
 | UI | Jetpack Compose + Material 3, Navigation Compose | Single-activity. |
 | DI | Hilt | `@HiltAndroidApp`, `@AndroidEntryPoint`, `@HiltWorker`. |
 | Extraction | [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor) (JitPack) | Resolves search, channels, playlists, comments, and stream URLs (DASH/progressive/HLS). |
@@ -181,7 +181,7 @@ data class AudioStream(val url: String, val itag: Int, val container: Container,
 
 ### 5.3 Error handling
 
-Map extractor exceptions to typed errors: `AgeRestricted`, `GeoBlocked`, `Unavailable`, `ExtractionBroken`, `Network`. `ExtractionBroken` shows a message suggesting the user update the app.
+Map extractor exceptions to typed errors: `AgeRestricted`, `GeoBlocked`, `Unavailable`, `BotCheck` (captcha or "confirm you're not a bot"), `ExtractionBroken`, `Network`, `InvalidInput`. `ExtractionBroken` shows a message suggesting the user update the app.
 
 ---
 
@@ -399,7 +399,7 @@ Also handle share/open intents for `youtube.com/watch`, `youtu.be`, `youtube.com
 
 | # | Scope | Exit criteria |
 |---|---|---|
-| M0 | Project setup: Hilt, Room, DataStore, OkHttp, Coil, Navigation, NewPipe init + `Downloader` | App launches; NewPipe resolves a video id in a debug screen. |
+| M0 ✅ | Project setup: Hilt, Room, DataStore, OkHttp, Coil, Navigation, NewPipe init + `Downloader` | App launches; NewPipe resolves a video id in a debug screen. Done 2026-12-16. |
 | M1 | Browse: trending, search (paging), video detail, channel, playlist | Navigation between all browse screens works. |
 | M2 | Playback: `PlaybackService`, `MediaController`, merged DASH sources, mini/full player, quality picker | Plays 1080p; **continues with screen off for 30 min**; lock-screen controls work. |
 | M3 | ffmpeg: NDK build scripts, `libffmpeg.so` packaging, `FfmpegRunner` + progress | Muxes fixture files on device for arm64 and x86_64. |

@@ -8,7 +8,7 @@ FreeTube is an Android app for browsing YouTube without a Google account. It dow
 
 **Read [docs/DESIGN.md](docs/DESIGN.md) before any non-trivial change.** It is the source of truth for architecture, the download pipeline, background-playback requirements and milestones. When a change alters the design, update DESIGN.md in the same change.
 
-Current state: the Android Studio Compose template (milestone M0 not started yet).
+Current state: milestone M0 (project setup) is done; M1 (browsing) is next. See DESIGN.md §12.
 
 ## Build & run
 
@@ -16,13 +16,17 @@ Current state: the Android Studio Compose template (milestone M0 not started yet
 ./gradlew assembleDebug            # build debug APK
 ./gradlew installDebug             # install on connected device/emulator
 ./gradlew testDebugUnitTest        # JVM unit tests
+./gradlew testDebugUnitTest -Pfreetube.networkTests=true  # also run smoke tests against real YouTube
 ./gradlew connectedDebugAndroidTest # instrumented tests (device required)
 ./gradlew lint                     # Android lint
 ```
 
 - JDK 21 toolchain (resolved through foojay; see `gradle/gradle-daemon-jvm.properties`).
 - AGP 9.5 with **built-in Kotlin**: do not add the `org.jetbrains.kotlin.android` plugin.
-- `minSdk = targetSdk = compileSdk = 37`. You need an Android 17+ device or emulator. Don't add compat code for older APIs.
+- `minSdk = targetSdk = 37`, compileSdk 37.1 (`minorApiLevel = 1`; Compose 1.13 and Coil 3.7 require it). You need an Android 17+ device or emulator (an AVD named `api37` exists on the dev machine). Don't add compat code for older APIs.
+- Kotlin 2.5. Hilt's bundled metadata reader can't read Kotlin 2.5 classes, so `kotlin-metadata-jvm` is added to the `ksp` classpath at the Kotlin version. Bump it together with `kotlin`.
+- NewPipeExtractor comes from JitPack (repository restricted to `com.github.TeamNewPipe` in `settings.gradle.kts`).
+- Material 3 no longer bundles the icons library. Use vector drawables in `res/drawable/` (Material Symbols) with `painterResource`.
 - All dependency versions live in `gradle/libs.versions.toml`. Add libraries there, never inline in `build.gradle.kts`.
 
 ## Stack
@@ -34,7 +38,8 @@ Kotlin, coroutines/Flow · Jetpack Compose + Material 3 · Navigation Compose ·
 - Package root: `io.qbase.freetube`. The layout is in DESIGN.md §3.1 (`core/`, `data/`, `player/`, `download/`, `ui/screen/<feature>/`).
 - UDF: Compose screen → `ViewModel` exposing `StateFlow<UiState>` → repository → data source.
 - **NewPipeExtractor types must not leak out of `data/extractor/`.** Map them to domain models in `core/model/`.
-- Extractor calls are blocking, so always run them on `Dispatchers.IO`.
+- Extractor calls are blocking, so always run them on the injected `@IoDispatcher` (never hardcode `Dispatchers.IO` in classes, so tests can replace it).
+- `YoutubeExtractor` is the entry point to NewPipe; `FreeTubeApp` calls `init()` at startup. NewPipe's HTTP goes through `OkHttpNewPipeDownloader` on the app's single `OkHttpClient` with the shared `USER_AGENT`.
 - **The UI never owns the player.** Only `PlaybackService` (a `MediaSessionService`) holds the `ExoPlayer`. The UI uses a `MediaController` through `PlayerConnection`. Background playback depends on this.
 - Background playback depends on: a foreground service of type `mediaPlayback`, `setWakeMode(C.WAKE_MODE_NETWORK)`, audio focus handling and `setHandleAudioBecomingNoisy(true)`. Don't remove any of them.
 - Stream URLs expire (about 6h). Never persist them. Re-resolve on HTTP 403, both in the player and in the downloader.
@@ -48,7 +53,9 @@ Kotlin, coroutines/Flow · Jetpack Compose + Material 3 · Navigation Compose ·
 ## Conventions
 
 - One screen = `XxxScreen.kt` (stateless composables + a stateful entry point) + `XxxViewModel.kt`.
-- Use `Result`-style sealed error types (`AgeRestricted`, `GeoBlocked`, `Unavailable`, `ExtractionBroken`, `Network`) and no raw exceptions in UI state.
+- Repositories return `Outcome<T>` (`Success` / `Failure(AppError)`, in `core/model/AppError.kt`). Map exceptions with `Throwable.toAppError()` and rethrow `CancellationException`. No raw exceptions in UI state.
+- Navigation uses type-safe `@Serializable` routes in `ui/navigation/`.
+- Room schemas are exported to `app/schemas/`; commit them, and write a migration for every version bump.
 - Strings go in `res/values/strings.xml`. Don't hardcode user-facing text.
 - Licensing: NewPipeExtractor is GPL-3.0, so the app is GPL-3.0. Don't add dependencies with GPL-incompatible licenses.
 - Branches: work on `dev`; `main` is the PR target.
