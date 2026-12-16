@@ -8,7 +8,7 @@ FreeTube is an Android app for browsing YouTube without a Google account. It dow
 
 **Read [docs/DESIGN.md](docs/DESIGN.md) before any non-trivial change.** It is the source of truth for architecture, the download pipeline, background-playback requirements and milestones. When a change alters the design, update DESIGN.md in the same change.
 
-Current state: milestones M0 (setup), M1 (browsing), M2 (playback) and M3 (ffmpeg) are done; M4 (downloads) is next. See DESIGN.md §12.
+Current state: milestones M0 (setup), M1 (browsing), M2 (playback), M3 (ffmpeg) and M4 (downloads) are done; M5 (library) is next. See DESIGN.md §12.
 
 ## Build & run
 
@@ -52,6 +52,9 @@ Kotlin, coroutines/Flow · Jetpack Compose + Material 3 · Navigation Compose ·
 - ffmpeg is accessed only through the `FfmpegRunner` interface. The binary ships as `jniLibs/<abi>/libffmpeg.so` (with `useLegacyPackaging = true`) and runs through `ProcessBuilder` from `nativeLibraryDir`. Its build script is `tools/ffmpeg/build.sh` (pinned versions, LGPL: no `--enable-gpl`), and the build must be 16 KB page-aligned (the script checks). To support a new format, add the needed demuxer/muxer/codec/parser to the script's configure lists and rebuild both ABIs. The binaries are committed. FFmpegKit is retired: don't add it.
 - Use `ProcessFfmpegRunner` through `FfmpegRunner`; build arguments with `FfmpegCommands` (inputs and outputs as `file:` paths in the cache). On Android, killing a process closes its pipes, so pipe reads can throw after a cancel: treat that as cancellation (see the runner).
 - ffmpeg command builders and stream-selection logic must be pure functions with unit tests.
+- Download jobs (DESIGN.md §6.4–6.5): one UIDT job per download (`DownloadScheduler`); `DownloadJobService` caps concurrency itself, because UIDT jobs can only be scheduled while the app is visible. `DownloadEngine` holds the logic and is unit-tested with fakes; keep it free of Android framework calls. The part files are the resume record. Running jobs write status with `setStatusIfRunning` so they never overwrite a user's pause or cancel.
+- Blocking OkHttp calls don't notice coroutine cancellation: wrap long transfers so cancellation calls `Call.cancel()` (see `ChunkedHttpDownloader.exchange`), or a pause/stop waits for the read timeout.
+- Offline playback goes through `PlayerConnection.playFile` (`RequestMetadata.mediaUri`); `PlaybackService` only accepts Uris inside the granted download folder. Keep that check: the service is exported.
 - Storage (DESIGN.md §6.7): downloads go into a user-picked folder granted through the Storage Access Framework (`OpenDocumentTree` + `takePersistableUriPermission`), in `Video/` and `Audio/` subfolders. Don't write to MediaStore collections and don't request `MANAGE_EXTERNAL_STORAGE` or legacy storage permissions. ffmpeg writes to the cache first; the finished file is then copied into the folder. Always handle a revoked grant.
 - The "Keep video" background mode must keep loading video with the screen off. Only "Audio only" mode disables the video track.
 - SponsorBlock (M7, DESIGN.md §14) skips segments inside `PlaybackService`, never in the UI, so skipping also works with the screen off. Use the hashed-prefix API so the video id is never sent.

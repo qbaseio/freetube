@@ -14,6 +14,7 @@ import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -42,6 +43,7 @@ import io.qbase.freetube.ui.components.BrowseActions
 import io.qbase.freetube.ui.screen.channel.ChannelScreen
 import io.qbase.freetube.ui.screen.debug.ExtractorDebugScreen
 import io.qbase.freetube.ui.screen.home.HomeScreen
+import io.qbase.freetube.ui.screen.downloads.DownloadsScreen
 import io.qbase.freetube.ui.screen.placeholder.PlaceholderScreen
 import io.qbase.freetube.ui.screen.playlist.PlaylistScreen
 import io.qbase.freetube.ui.screen.search.SearchScreen
@@ -80,12 +82,20 @@ private enum class Tab(
 }
 
 @Composable
-fun FreeTubeNavHost(playerConnection: PlayerConnection, modifier: Modifier = Modifier) {
+fun FreeTubeNavHost(
+    playerConnection: PlayerConnection,
+    modifier: Modifier = Modifier,
+    /** Incremented to switch to the Downloads tab (from a download notification). */
+    openDownloadsRequest: Int = 0,
+) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
     val controller by playerConnection.controller.collectAsStateWithLifecycle()
     val fullscreen = remember { mutableStateOf(false) }
+    LaunchedEffect(openDownloadsRequest) {
+        if (openDownloadsRequest > 0) navController.selectTab(Tab.DOWNLOADS, alreadySelected = false)
+    }
     val actions = remember(navController) {
         BrowseActions(
             openVideo = { navController.navigate(VideoRoute(it)) },
@@ -145,7 +155,7 @@ fun FreeTubeNavHost(playerConnection: PlayerConnection, modifier: Modifier = Mod
                 }
                 navigation<DownloadsGraph>(startDestination = DownloadsRoute) {
                     composable<DownloadsRoute> {
-                        PlaceholderScreen(stringResource(R.string.nav_downloads), stringResource(R.string.downloads_placeholder))
+                        DownloadsScreen()
                     }
                 }
                 navigation<LibraryGraph>(startDestination = LibraryRoute) {

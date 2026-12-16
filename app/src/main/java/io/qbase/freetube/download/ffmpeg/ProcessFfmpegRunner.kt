@@ -67,6 +67,8 @@ class ProcessFfmpegRunner(
         val exitCode = process.waitFor()
         val tail = stderr.await()
         killOnCancel.cancel()
+        // A kill on cancellation can also end the output cleanly (EOF), then show up as a non-zero exit.
+        ensureActive()
         if (exitCode != 0) throw FfmpegException(exitCode, tail)
     }.flowOn(io)
 

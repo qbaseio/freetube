@@ -11,7 +11,9 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -19,11 +21,19 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -36,6 +46,10 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import io.qbase.freetube.R
+import io.qbase.freetube.ui.download.DownloadSheet
+import io.qbase.freetube.ui.download.FolderExplanationDialog
+import io.qbase.freetube.ui.download.rememberFolderPicker
+import io.qbase.freetube.ui.download.rememberNotificationPermissionRequest
 import io.qbase.freetube.ui.player.VideoPlayer
 import io.qbase.freetube.ui.player.rememberPlayerObservation
 import io.qbase.freetube.core.model.VideoDetail
@@ -75,7 +89,52 @@ fun VideoDetailScreen(
         return
     }
 
+    // Downloads: sheet, first-download folder flow, confirmation.
+    var showSheet by rememberSaveable { mutableStateOf(false) }
+    var explainFolder by rememberSaveable { mutableStateOf(false) }
+    val snackbar = remember { SnackbarHostState() }
+    val pickFolder = rememberFolderPicker(viewModel::onFolderPicked)
+    val askNotifications = rememberNotificationPermissionRequest()
+    val queued = stringResource(R.string.download_queued)
+    val folderFailed = stringResource(R.string.download_folder_failed)
+    LaunchedEffect(viewModel) {
+        viewModel.events.collect { event ->
+            when (event) {
+                VideoDetailEvent.NeedFolder -> explainFolder = true
+                VideoDetailEvent.DownloadQueued -> snackbar.showSnackbar(queued)
+                VideoDetailEvent.FolderUnusable -> snackbar.showSnackbar(folderFailed)
+            }
+        }
+    }
+    if (explainFolder) {
+        FolderExplanationDialog(
+            onChoose = {
+                explainFolder = false
+                pickFolder()
+            },
+            onDismiss = { explainFolder = false },
+        )
+    }
+    if (showSheet && loaded != null) {
+        DownloadSheet(
+            videoOptions = loaded.videoDownloads,
+            audioOptions = loaded.audioDownloads,
+            onVideo = {
+                showSheet = false
+                askNotifications()
+                viewModel.download(it.spec, it.estimatedBytes)
+            },
+            onAudio = {
+                showSheet = false
+                askNotifications()
+                viewModel.download(it.spec, it.estimatedBytes)
+            },
+            onDismiss = { showSheet = false },
+        )
+    }
+
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
                 title = {},
@@ -94,6 +153,7 @@ fun VideoDetailScreen(
                 is VideoDetailUiState.Loaded -> VideoDetailContent(
                     detail = s.detail,
                     actions = actions,
+                    onDownload = { showSheet = true },
                     player = {
                         PlayerArea(
                             state = s,
@@ -109,7 +169,12 @@ fun VideoDetailScreen(
 }
 
 @Composable
-private fun VideoDetailContent(detail: VideoDetail, actions: BrowseActions, player: @Composable () -> Unit) {
+private fun VideoDetailContent(
+    detail: VideoDetail,
+    actions: BrowseActions,
+    onDownload: () -> Unit,
+    player: @Composable () -> Unit,
+) {
     val video = detail.summary
     LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
         item(key = "player") { player() }
@@ -123,6 +188,15 @@ private fun VideoDetailContent(detail: VideoDetail, actions: BrowseActions, play
                     },
                 ).joinToString(" · ")
                 Text(stats, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        item(key = "actions") {
+            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalButton(onClick = onDownload) {
+                    Icon(painterResource(R.drawable.ic_download), contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.action_download))
+                }
             }
         }
         item(key = "channel") {

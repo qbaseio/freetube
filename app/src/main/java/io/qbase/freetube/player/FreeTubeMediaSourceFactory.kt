@@ -15,18 +15,20 @@ import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 
 /**
  * Builds the MediaSource for a [PlaybackPlan] carried as the MediaItem's tag (set by [PlaybackResolver]).
- * Items without a plan (e.g. local files in M4) go to Media3's default factory.
+ * Items without a plan (downloaded files, `content://`) go to Media3's default factory over [localDataSource].
  *
  * @param cachedDataSource for on-demand media (seek-back is served from the cache).
  * @param liveDataSource for live HLS/DASH, which must not be cached.
+ * @param localDataSource for everything else; must handle `content://` (a `DefaultDataSource`).
  */
 @UnstableApi
 class FreeTubeMediaSourceFactory(
     cachedDataSource: DataSource.Factory,
     liveDataSource: DataSource.Factory,
+    localDataSource: DataSource.Factory,
 ) : MediaSource.Factory {
 
-    private val default = DefaultMediaSourceFactory(cachedDataSource)
+    private val default = DefaultMediaSourceFactory(localDataSource)
     private val dash = DashMediaSource.Factory(cachedDataSource)
     private val progressive = ProgressiveMediaSource.Factory(cachedDataSource)
     private val liveDash = DashMediaSource.Factory(liveDataSource)

@@ -11,7 +11,7 @@ data class Settings(
     val downloadFolderUri: String? = null,
     val downloadDefaultVideoHeight: Int = 1080,
     val downloadPreferredVideoCodec: VideoCodec = VideoCodec.H264,
-    val downloadDefaultAudioFormat: AudioFormat = AudioFormat.M4A_ORIGINAL,
+    val downloadDefaultAudioFormat: AudioDownloadFormat = AudioDownloadFormat.M4A_ORIGINAL,
     val downloadMaxConcurrent: Int = 2,
     val downloadWifiOnly: Boolean = false,
     val downloadEmbedThumbnail: Boolean = true,
@@ -29,7 +29,8 @@ enum class BackgroundMode {
 
 enum class VideoCodec { H264, VP9, AV1 }
 
-enum class AudioFormat {
+/** Audio download choices offered in the download sheet (DESIGN.md §6.2). Stored by name. */
+enum class AudioDownloadFormat {
     M4A_ORIGINAL, OPUS_ORIGINAL,
     MP3_128, MP3_192, MP3_256, MP3_320,
     AAC_96, AAC_128, AAC_192, AAC_256,

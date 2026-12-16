@@ -1,0 +1,114 @@
+package io.qbase.freetube.ui.download
+
+import android.text.format.Formatter
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SecondaryTabRow
+import androidx.compose.material3.Tab
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.clickable
+import io.qbase.freetube.R
+import io.qbase.freetube.data.prefs.AudioDownloadFormat
+import io.qbase.freetube.download.AudioDownloadOption
+import io.qbase.freetube.download.VideoDownloadOption
+import io.qbase.freetube.player.VideoCodecFamily
+
+/** The bottom sheet behind the Download button (DESIGN.md §6.2): a Video tab and an Audio tab. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DownloadSheet(
+    videoOptions: List<VideoDownloadOption>,
+    audioOptions: List<AudioDownloadOption>,
+    onVideo: (VideoDownloadOption) -> Unit,
+    onAudio: (AudioDownloadOption) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var tab by rememberSaveable { mutableIntStateOf(if (videoOptions.isEmpty()) 1 else 0) }
+    val context = LocalContext.current
+    val resources = LocalResources.current
+    fun size(bytes: Long?) = bytes?.let { resources.getString(R.string.download_size_estimate, Formatter.formatShortFileSize(context, it)) }
+
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth()) {
+            Text(
+                stringResource(R.string.download_sheet_title),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+            SecondaryTabRow(selectedTabIndex = tab) {
+                Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text(stringResource(R.string.download_tab_video)) })
+                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text(stringResource(R.string.download_tab_audio)) })
+            }
+            val empty = stringResource(R.string.download_no_options)
+            val originalNote = stringResource(R.string.download_audio_original_note)
+            val convertNote = stringResource(R.string.download_audio_upsample_note)
+            LazyColumn(Modifier.fillMaxWidth()) {
+                if (tab == 0) {
+                    if (videoOptions.isEmpty()) item { Text(empty, Modifier.padding(16.dp)) }
+                    items(videoOptions, key = { "${it.spec.height}-${it.spec.fps}-${it.spec.codec}" }) { option ->
+                        val spec = option.spec
+                        ListItem(
+                            headlineContent = { Text(qualityLabel(spec.height, spec.fps)) },
+                            supportingContent = { Text(listOfNotNull(codecLabel(spec.codec), size(option.estimatedBytes)).joinToString(" · ")) },
+                            modifier = Modifier.clickable { onVideo(option) },
+                        )
+                    }
+                } else {
+                    if (audioOptions.isEmpty()) item { Text(empty, Modifier.padding(16.dp)) }
+                    items(audioOptions, key = { it.spec.format.name }) { option ->
+                        val format = option.spec.format
+                        val original = format == AudioDownloadFormat.M4A_ORIGINAL || format == AudioDownloadFormat.OPUS_ORIGINAL
+                        ListItem(
+                            headlineContent = { Text(audioLabel(format)) },
+                            supportingContent = {
+                                Text(listOfNotNull(if (original) originalNote else convertNote, size(option.estimatedBytes)).joinToString(" · "))
+                            },
+                            modifier = Modifier.clickable { onAudio(option) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+fun qualityLabel(height: Int, fps: Int) = if (fps > 30) "${height}p$fps" else "${height}p"
+
+fun codecLabel(codec: VideoCodecFamily) = when (codec) {
+    VideoCodecFamily.H264 -> "H.264"
+    VideoCodecFamily.VP9 -> "VP9"
+    VideoCodecFamily.AV1 -> "AV1"
+}
+
+@Composable
+fun audioLabel(format: AudioDownloadFormat): String = when (format) {
+    AudioDownloadFormat.M4A_ORIGINAL -> stringResource(R.string.download_audio_original, "M4A")
+    AudioDownloadFormat.OPUS_ORIGINAL -> stringResource(R.string.download_audio_original, "Opus")
+    else -> {
+        // Names look like MP3_192: codec, then kbps.
+        val (codec, kbps) = format.name.split('_')
+        val name = when (codec) {
+            "MP3" -> "MP3"
+            "AAC" -> "AAC"
+            else -> "Opus"
+        }
+        stringResource(R.string.download_audio_converted, name, kbps.toInt())
+    }
+}

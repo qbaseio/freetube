@@ -25,6 +25,7 @@ import io.qbase.freetube.core.model.Outcome
 import io.qbase.freetube.data.prefs.BackgroundMode
 import io.qbase.freetube.data.prefs.Settings
 import io.qbase.freetube.data.prefs.SettingsRepository
+import io.qbase.freetube.download.storage.DownloadFolder
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.guava.future
@@ -43,6 +44,7 @@ class PlaybackService : MediaSessionService() {
     @Inject lateinit var resolver: PlaybackResolver
     @Inject lateinit var settingsRepository: SettingsRepository
     @Inject lateinit var mediaSourceFactory: MediaSource.Factory
+    @Inject lateinit var downloadFolder: DownloadFolder
 
     private val scope = MainScope()
     private var session: MediaSession? = null
@@ -110,6 +112,11 @@ class PlaybackService : MediaSessionService() {
         ): ListenableFuture<MutableList<MediaItem>> = scope.future {
             mediaItems.map { item ->
                 if (item.localConfiguration != null) return@map item
+                // A downloaded file: play it only if it lies in a folder the user granted (controllers are untrusted).
+                item.requestMetadata.mediaUri?.let { uri ->
+                    if (!downloadFolder.isInGrantedFolder(uri)) throw SecurityException("not a downloaded file: $uri")
+                    return@map item.buildUpon().setUri(uri).build()
+                }
                 when (val resolved = resolver.resolve(item.mediaId)) {
                     is Outcome.Success -> resolved.value
                     is Outcome.Failure -> throw AppException(resolved.error)

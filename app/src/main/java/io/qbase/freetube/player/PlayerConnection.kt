@@ -4,6 +4,7 @@ import android.content.ComponentName
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import android.content.Context
+import android.net.Uri
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
@@ -78,6 +79,29 @@ class PlayerConnection @Inject constructor(
             )
             controller.prepare()
         }
+        controller.play()
+    }
+
+    /**
+     * Plays a downloaded file. The media id stays the video id, so the video page and mini player treat it
+     * as that video; the service plays [fileUri] instead of resolving streams.
+     */
+    fun playFile(videoId: String, title: String, channel: String, thumbnailUrl: String?, fileUri: Uri) {
+        val controller = _controller.value ?: return
+        controller.setMediaItem(
+            MediaItem.Builder()
+                .setMediaId(videoId)
+                .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(fileUri).build())
+                .setMediaMetadata(
+                    MediaMetadata.Builder()
+                        .setTitle(title)
+                        .setArtist(channel)
+                        .setArtworkUri(thumbnailUrl?.toUri())
+                        .build(),
+                )
+                .build(),
+        )
+        controller.prepare()
         controller.play()
     }
 

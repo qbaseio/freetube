@@ -1,0 +1,126 @@
+package io.qbase.freetube.download
+
+import io.qbase.freetube.core.model.AudioStream
+import io.qbase.freetube.core.model.StreamSet
+import io.qbase.freetube.core.model.VideoStream
+import io.qbase.freetube.data.prefs.AudioDownloadFormat
+import io.qbase.freetube.download.ffmpeg.AudioFormat
+import io.qbase.freetube.download.ffmpeg.OriginalAudio
+import io.qbase.freetube.download.ffmpeg.VideoContainer
+import io.qbase.freetube.player.VideoCodecFamily
+import io.qbase.freetube.player.codecFamily
+
+/** One row of the download sheet's Video tab. */
+data class VideoDownloadOption(val spec: DownloadSpec.Video, val estimatedBytes: Long?)
+
+/** One row of the download sheet's Audio tab. */
+data class AudioDownloadOption(val spec: DownloadSpec.Audio, val estimatedBytes: Long?)
+
+/** The streams and processing for one download, picked from a fresh [StreamSet] by [planDownload]. */
+sealed interface DownloadPlan {
+    data class Mux(val video: VideoStream, val audio: AudioStream, val container: VideoContainer) : DownloadPlan
+
+    data class AudioCopy(val audio: AudioStream, val format: OriginalAudio) : DownloadPlan
+
+    data class AudioTranscode(val audio: AudioStream, val format: AudioFormat, val bitrateKbps: Int) : DownloadPlan
+}
+
+/**
+ * Video choices: every height/fps/codec the video offers, best first. Sizes add the audio stream that would be muxed in.
+ */
+fun videoDownloadOptions(streams: StreamSet, durationSec: Long?): List<VideoDownloadOption> =
+    streams.videoOnly
+        .mapNotNull { v -> codecFamily(v.codec)?.let { family -> DownloadSpec.Video(v.height, v.fps, family) to v } }
+        .groupBy({ it.first }, { it.second })
+        .map { (spec, candidates) ->
+            val video = candidates.maxBy { it.bitrate }
+            val audio = audioForVideo(streams.audioOnly, spec.codec)
+            VideoDownloadOption(spec, sizeOf(video.contentLength, video.bitrate, durationSec)?.plus(audio?.let { sizeOf(it.contentLength, it.bitrate, durationSec) } ?: 0))
+        }
+        .sortedWith(
+            compareByDescending<VideoDownloadOption> { it.spec.height }
+                .thenByDescending { it.spec.fps }
+                .thenBy { it.spec.codec.ordinal },
+        )
+
+/** Audio choices: the original formats the video has, then every conversion (DESIGN.md §6.2). */
+fun audioDownloadOptions(streams: StreamSet, durationSec: Long?): List<AudioDownloadOption> =
+    AudioDownloadFormat.entries.mapNotNull { format ->
+        when (val plan = planAudio(streams.audioOnly, format)) {
+            null -> null
+            is DownloadPlan.AudioCopy -> AudioDownloadOption(
+                DownloadSpec.Audio(format),
+                sizeOf(plan.audio.contentLength, plan.audio.bitrate, durationSec),
+            )
+            is DownloadPlan.AudioTranscode -> AudioDownloadOption(
+                DownloadSpec.Audio(format),
+                durationSec?.let { it * plan.bitrateKbps * 1000 / 8 },
+            )
+            is DownloadPlan.Mux -> null
+        }
+    }
+
+/** Picks streams for [spec] from a freshly resolved [streams]; null if nothing fits. */
+fun planDownload(streams: StreamSet, spec: DownloadSpec): DownloadPlan? = when (spec) {
+    is DownloadSpec.Video -> {
+        val video = selectVideo(streams.videoOnly, spec)
+        val audio = video?.let { audioForVideo(streams.audioOnly, codecFamily(it.codec)) }
+        if (video != null && audio != null) {
+            DownloadPlan.Mux(video, audio, VideoContainer.forCodecs(video.codec, audio.codec))
+        } else {
+            null
+        }
+    }
+    is DownloadSpec.Audio -> planAudio(streams.audioOnly, spec.format)
+}
+
+/**
+ * The exact height/fps/codec if offered; otherwise the same height in another codec (most compatible first),
+ * then the best stream below the height. Streams change between resolves, so a saved spec must still find one.
+ */
+internal fun selectVideo(video: List<VideoStream>, spec: DownloadSpec.Video): VideoStream? {
+    val known = video.filter { codecFamily(it.codec) != null }
+    val byQuality = compareBy<VideoStream> { it.height }.thenBy { it.fps }.thenBy { it.bitrate }
+    return known.filter { it.height == spec.height && it.fps == spec.fps && codecFamily(it.codec) == spec.codec }.maxWithOrNull(byQuality)
+        ?: known.filter { it.height == spec.height && codecFamily(it.codec) == spec.codec }.maxWithOrNull(byQuality)
+        ?: known.filter { it.height == spec.height }.minWithOrNull(
+            compareBy<VideoStream> { codecFamily(it.codec)!!.ordinal }.thenByDescending { it.fps }.thenByDescending { it.bitrate },
+        )
+        ?: known.filter { it.height < spec.height }.maxWithOrNull(byQuality)
+}
+
+/** AAC for H.264 (→ MP4); Opus for VP9/AV1 (→ WebM). Falls back to any audio. */
+internal fun audioForVideo(audio: List<AudioStream>, family: VideoCodecFamily?): AudioStream? {
+    val wantAac = family == VideoCodecFamily.H264 || family == null
+    return bestAudio(audio.filter { it.isAac() == wantAac }) ?: bestAudio(audio)
+}
+
+private fun planAudio(audio: List<AudioStream>, format: AudioDownloadFormat): DownloadPlan? {
+    fun transcode(target: AudioFormat, kbps: Int) = bestAudio(audio)?.let { DownloadPlan.AudioTranscode(it, target, kbps) }
+    return when (format) {
+        AudioDownloadFormat.M4A_ORIGINAL -> bestAudio(audio.filter { it.isAac() })?.let { DownloadPlan.AudioCopy(it, OriginalAudio.M4A) }
+        AudioDownloadFormat.OPUS_ORIGINAL -> bestAudio(audio.filter { it.codec?.lowercase()?.startsWith("opus") == true })
+            ?.let { DownloadPlan.AudioCopy(it, OriginalAudio.OPUS) }
+        AudioDownloadFormat.MP3_128 -> transcode(AudioFormat.MP3, 128)
+        AudioDownloadFormat.MP3_192 -> transcode(AudioFormat.MP3, 192)
+        AudioDownloadFormat.MP3_256 -> transcode(AudioFormat.MP3, 256)
+        AudioDownloadFormat.MP3_320 -> transcode(AudioFormat.MP3, 320)
+        AudioDownloadFormat.AAC_96 -> transcode(AudioFormat.AAC, 96)
+        AudioDownloadFormat.AAC_128 -> transcode(AudioFormat.AAC, 128)
+        AudioDownloadFormat.AAC_192 -> transcode(AudioFormat.AAC, 192)
+        AudioDownloadFormat.AAC_256 -> transcode(AudioFormat.AAC, 256)
+        AudioDownloadFormat.OPUS_64 -> transcode(AudioFormat.OPUS, 64)
+        AudioDownloadFormat.OPUS_96 -> transcode(AudioFormat.OPUS, 96)
+        AudioDownloadFormat.OPUS_128 -> transcode(AudioFormat.OPUS, 128)
+        AudioDownloadFormat.OPUS_160 -> transcode(AudioFormat.OPUS, 160)
+    }
+}
+
+/** Highest bitrate, original language track first (dubbed tracks only if nothing else). */
+private fun bestAudio(audio: List<AudioStream>): AudioStream? =
+    audio.filter { it.isOriginalTrack }.ifEmpty { audio }.maxByOrNull { it.bitrate }
+
+private fun AudioStream.isAac() = codec?.lowercase()?.startsWith("mp4a") == true
+
+private fun sizeOf(contentLength: Long?, bitrate: Int, durationSec: Long?): Long? =
+    contentLength ?: durationSec?.takeIf { bitrate > 0 }?.let { it * bitrate / 8 }

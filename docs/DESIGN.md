@@ -259,49 +259,59 @@ Tests:
 ### 6.4 Download pipeline
 
 ```
-Enqueue (UI) ─► DownloadRepository.insert(QUEUED) ─► DownloadScheduler.schedule(UIDT job)
+Enqueue (UI) ─► DownloadRepository.enqueue: insert(QUEUED) ─► DownloadScheduler.schedule(UIDT job)
       │
-DownloadJobService.onStartJob
-  1. Resolve   : fetch fresh StreamInfo (URLs expire), pick streams matching the saved spec
-  2. Fetch     : ChunkedHttpDownloader → cache/dl/<id>/video.part, audio.part
-                 • HTTP Range requests in ~10 MB chunks (avoids throttling of large single requests)
-                 • parallel video+audio, resumable (persist bytes done in Room)
-                 • on 403/410 → re-resolve URLs once, then continue from offset
-  3. Process   : FfmpegRunner
-                 • mux:  ffmpeg -i video.part -i audio.part -map 0:v -map 1:a -c copy
-                                -movflags +faststart -metadata title=… out.mp4
-                 • audio original: ffmpeg -i audio.part -vn -c copy out.m4a  (or .opus/.webm)
-                 • audio convert:  ffmpeg -i audio.part -vn -c:a libmp3lame -b:a 192k
-                                   [-i cover.jpg -map 0:a -map 1 -id3v2_version 3] out.mp3
-  4. Export    : copy the output into the user's download folder (§6.7) via
-                 DocumentFile.createFile → ContentResolver.openOutputStream;
-                 Video/ or Audio/ subfolder; store the document Uri in Room
-  5. Cleanup   : delete temp dir; mark COMPLETED; post completion notification
+DownloadJobService.onStartJob ─► waits for a free slot ─► DownloadEngine.run(id)
+  1. Resolve   : fetch fresh stream info (URLs expire); planDownload(streams, spec) picks the streams
+  2. Fetch     : ChunkedHttpDownloader → cache/dl/<id>/video-<itag>.part, audio-<itag>.part
+                 • HTTP Range requests in 10 MB chunks (avoids throttling of large single requests)
+                 • video and audio in parallel; resumable: the part file's length is the offset
+                 • 403/410 → re-resolve the URLs once, then continue from the offset
+                 • 5xx/429 and dropped connections: a few retries with fresh connections
+  3. Process   : FfmpegRunner → cache/dl/<id>/output.<ext>, then an `output.done` marker
+                 • mux:  -c copy, container from the codecs (MP4 / WebM / MKV, §6.3)
+                 • audio original: -c copy into M4A or Opus
+                 • audio convert:  libmp3lame / aac / libopus at the chosen bitrate, cover art if the format can carry it
+  4. Export    : copy the output into the user's folder (§6.7) through DocumentFile.createFile +
+                 ContentResolver.openOutputStream, in Video/ or Audio/; store the document Uri in Room
+  5. Cleanup   : mark COMPLETED, delete cache/dl/<id>, post the completion notification
 ```
 
-ffmpeg always writes its output to the app's cache directory first, because it cannot write to a `content://` Uri. Step 4 then copies the finished file into the user's folder, so a crash never leaves half-written files there.
+ffmpeg always writes its output to the app's cache directory first, because it cannot write to a `content://` Uri. Step 4 then copies the finished file into the user's folder, so a crash never leaves half-written files there. The `output.done` marker lets a later run skip straight to the export, for example after the folder was lost and picked again.
+
+Between steps the engine checks that the download is still wanted, so a pause or cancel during processing doesn't end in COMPLETED. Failures are mapped to a `DownloadError` kind: `FOLDER_ACCESS_LOST`, `NETWORK` (after 8 failed attempts in a row; progress resets the count), `UNAVAILABLE`, `NO_MATCHING_STREAM`, `PROCESSING` (ffmpeg failed), `STORAGE_FULL`.
+
+The stream is chosen again at each run from the saved spec, because the URLs from an earlier run may have expired. If the exact height/fps/codec is gone, the engine falls back to the same height in another codec, then to the best stream below.
 
 Why the app downloads first and does not point ffmpeg at the URLs: ffmpeg's HTTP client is easily throttled by YouTube, cannot resume across process death, and is hard to report progress for. Our own OkHttp downloader handles ranges, retries, URL refresh and per-byte progress. ffmpeg only ever reads local files, which also lets us build it with only the `file` protocol, so no TLS is needed in the ffmpeg build.
 
+**Cancellation and network changes.** A blocking socket read doesn't notice coroutine cancellation, so each HTTP call has a watcher that cancels the call (closing the socket) when the coroutine is cancelled. Without it, a pause, cancel or job stop on a stalled connection (network lost) would wait for the 30 s read timeout. Idle pooled connections are dropped when a job run starts and in `JobService.onNetworkChanged`, because connections from before a network change can be dead.
+
+**YouTube 403s.** YouTube sometimes refuses freshly resolved stream URLs with 403 for a few seconds. The re-resolve and the retries cover this; it shows up as a short pause in progress, not a failure.
+
 ### 6.5 Running downloads in the background
 
-- Run downloads as a **JobScheduler user-initiated data transfer (UIDT) job** (`JobInfo.Builder#setUserInitiated(true)`, `RUN_USER_INITIATED_JOBS` permission, network constraint). This is the platform-recommended mechanism for user-started transfers. It shows a required notification and is not subject to the time limit that applies to `dataSync` foreground services.
-- One job per download, and the scheduler caps concurrency (default 2, configurable).
-- `onStopJob` (e.g. the network drops): persist offsets and return `true` to reschedule.
-- Pause = cancel the job and keep the partial files. Resume = schedule again.
-- The ffmpeg step also runs inside the job. If the job is stopped mid-mux, it re-runs from scratch, because muxing is fast and idempotent.
+- Run downloads as a **JobScheduler user-initiated data transfer (UIDT) job** (`JobInfo.Builder#setUserInitiated(true)`, `RUN_USER_INITIATED_JOBS` permission, network constraint, `setEstimatedNetworkBytes`). This is the platform-recommended mechanism for user-started transfers. It shows a required notification (`setNotification` in `onStartJob`) and is not subject to the time limit that applies to `dataSync` foreground services. Jobs are persisted (`RECEIVE_BOOT_COMPLETED`), so they survive a reboot.
+- One job per download, scheduled right away. A UIDT job can only be scheduled while the app is visible, so the concurrency cap (`download.maxConcurrent`, default 2) is applied inside `DownloadJobService`: a job waits for a free slot and shows "Queued" meanwhile.
+- **Network loss**: the system stops the job (connectivity constraint) and `onStopJob` returns `true`, so it is rescheduled for when the network is back, without a backoff penalty. Progress is kept in the part files and the status shows "Waiting for network". If a run instead ends with a network error while still running, the job waits up to a minute for a validated network and tries again in the same job, so it doesn't pay a backoff either. Real failures use a linear 30 s backoff.
+- **Pause** sets PAUSED and cancels the job; the part files stay. **Resume** schedules it again. **Cancel** cancels the job and deletes the row and its work folder. A stop from the system's task manager (`STOP_REASON_USER`) counts as a pause.
+- The ffmpeg step also runs inside the job. If the job is stopped mid-process, it re-runs from scratch, because muxing is fast and idempotent.
+- The progress notification is updated at most once a second. Completion and failure each post a separate notification that opens the Downloads screen.
 
 ### 6.6 Room schema (downloads)
 
 ```
 downloads(
   id PK, video_id, title, channel, thumbnail_url, duration_ms,
-  kind (VIDEO|AUDIO), spec_json            -- requested height/fps/codec or audio format+bitrate
-  status (QUEUED|RESOLVING|DOWNLOADING|PROCESSING|PAUSED|COMPLETED|FAILED|CANCELED),
+  kind (VIDEO|AUDIO), spec_json            -- DownloadSpec as JSON: video height/fps/codec or audio format
+  status (QUEUED|WAITING_FOR_NETWORK|RESOLVING|DOWNLOADING|PROCESSING|PAUSED|COMPLETED|FAILED|CANCELED),
   video_bytes_done, video_bytes_total, audio_bytes_done, audio_bytes_total,
-  process_progress REAL, output_uri, output_size, error_message, created_at, updated_at
+  process_progress REAL, output_uri, output_name, output_size,
+  error_kind (DownloadError), error_message, retry_count, created_at, updated_at
 )
 ```
+
+Added in database version 2 with an `AutoMigration(1 → 2)`. Status writes from a running job use `setStatusIfRunning`, which never overwrites PAUSED or CANCELED set by the user meanwhile.
 
 ### 6.7 Download folder and storage permission
 
@@ -310,12 +320,13 @@ Downloads go into **a separate folder the user picks**, not into the shared Movi
 1. **First download**: before enqueuing, if no folder has been granted yet, show a short explanation ("FreeTube needs a folder to save downloads. We suggest Download/FreeTube."). Then launch the system folder picker (`ActivityResultContracts.OpenDocumentTree`), opened at `Download/` when possible.
 2. **Persist the grant**: call `contentResolver.takePersistableUriPermission(uri, READ | WRITE)` and store the tree Uri in DataStore (`download.folderUri`). The grant survives reboots and app updates.
 3. **Layout inside the folder**: `Video/` and `Audio/` subfolders, created on demand. File names are `<title> [<videoId>].<ext>`, with characters that are illegal in file names replaced.
-4. **Lost access**: before each export, check `contentResolver.persistedUriPermissions` and that the folder still exists. If the grant is gone (the user revoked it or deleted the folder), mark the download `FAILED` with the reason `FolderAccessLost` and let the user pick a folder again from a notification action or the Downloads screen. Do not lose the processed file: it stays in the cache until it has been exported or the download is canceled.
-5. **Change folder**: Settings → Download folder re-runs the picker. Existing downloads stay where they are, and only new downloads use the new folder.
+4. **Lost access**: before each export, check `contentResolver.persistedUriPermissions` and that the folder still exists. If the grant is gone (the user revoked it or deleted the folder), mark the download `FAILED` with `FOLDER_ACCESS_LOST`. The Downloads screen then shows a banner, its header says the folder can't be accessed, and Retry opens the folder picker. After a new folder is granted, every download that failed this way is retried. The processed file is not lost: it stays in the cache until it has been exported or the download is canceled.
+5. **Change folder**: the folder button on the Downloads screen re-runs the picker (Settings gets the same entry in M6). Existing downloads stay where they are, and only new downloads use the new folder.
+6. **Name clashes**: if a file with the same name exists (the same video in another quality), the documents provider adds ` (1)`, ` (2)`, … to the new name.
 
 Why SAF and not "All files access" (`MANAGE_EXTERNAL_STORAGE`): the folder picker is the system's permission prompt for this exact case. It grants access to one folder only, needs no special manifest permission, and works the same on every device. "All files access" would grant much more than the app needs.
 
-Offline playback reads the stored document Uri through `ContentResolver`, so playback works without any further permission.
+Offline playback: the Downloads screen passes the stored document Uri to `PlaybackService` through `MediaItem.RequestMetadata.mediaUri`. The service plays it with a local data source, and only accepts a Uri that lies inside the granted download folder, because the service is exported and must not open arbitrary content Uris for other apps. It plays in the background like any other item.
 
 ---
 
@@ -380,6 +391,7 @@ The `MediaSession` playlist is the queue: "play next", "add to queue", auto-play
 <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
 <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
 <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
+<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" /> <!-- persisted download jobs -->
 
 <!-- Exported (tools:ignore="ExportedService"): system UI, Bluetooth and Auto controllers bind to it. -->
 <service android:name=".player.PlaybackService"
@@ -393,7 +405,7 @@ The `MediaSession` playlist is the queue: "play next", "add to queue", auto-play
     android:exported="false" />
 ```
 
-No storage permission goes in the manifest: access to the download folder is granted at runtime through the system folder picker (§6.7). Request `POST_NOTIFICATIONS` at runtime the first time the user downloads something (M4). Playback doesn't need it: media-session notifications are exempt.
+No storage permission goes in the manifest: access to the download folder is granted at runtime through the system folder picker (§6.7). `POST_NOTIFICATIONS` is requested at runtime when the user picks a download option and it isn't granted yet; downloads work without it, only their notifications are hidden. Playback doesn't need it: media-session notifications are exempt.
 
 Also handle share/open intents for `youtube.com/watch`, `youtu.be`, `youtube.com/shorts`, `/playlist`, `/@channel`, so that "Share → FreeTube" works.
 
@@ -437,7 +449,7 @@ Also handle share/open intents for `youtube.com/watch`, `youtu.be`, `youtube.com
 | M1 ✅ | Browse: kiosks, search (paging), video detail, channel, playlist | Navigation between all browse screens works. Done 2026-12-16. |
 | M2 ✅ | Playback: `PlaybackService`, `MediaController`, merged DASH sources, mini/full player, quality picker | Plays 1080p; **continues with screen off for 30 min**; lock-screen controls work. Done 2026-12-16. |
 | M3 ✅ | ffmpeg: NDK build scripts, `libffmpeg.so` packaging, `FfmpegRunner` + progress | Muxes fixture files on device for arm64 and x86_64. Done 2026-12-16: `FfmpegDeviceTest` passes on the Android 17 emulator for x86_64, and for arm64 under the emulator's ARM translation. Still to check on real arm64 hardware. |
-| M4 | Downloads: UIDT job, chunked downloader, mux/transcode, folder picker + export to the user's folder, Downloads screen | Downloads 1080p MP4 and MP3 192k into the chosen folder; resumes after airplane mode; revoked folder access is reported; plays offline in background. |
+| M4 ✅ | Downloads: UIDT job, chunked downloader, mux/transcode, folder picker + export to the user's folder, Downloads screen | Downloads 1080p MP4 and MP3 192k into the chosen folder; resumes after airplane mode; revoked folder access is reported; plays offline in background. Done 2026-12-16 on the Android 17 emulator: 1080p H.264 MP4 and MP3 192k (with cover art) checked with ffprobe; resumed from its offset within a second of airplane mode ending; a deleted folder is reported and Retry re-grants and exports the kept file; downloaded MP4 and M4A play in airplane mode with the screen off. |
 | M5 | Library: subscriptions feed, history, local playlists, queue | Subscribed channel uploads appear in Home. |
 | M6 | Polish: PiP, sleep timer, share intents, settings, error states, licenses screen | Release APK built with R8; manual checklist passes. |
 | M7 | SponsorBlock (§14) | Sponsor segments auto-skip during playback, also with the screen off; segments shown on the seek bar. |

@@ -15,6 +15,7 @@ import dagger.hilt.components.SingletonComponent
 import io.qbase.freetube.core.network.OkHttpNewPipeDownloader
 import io.qbase.freetube.core.util.IoDispatcher
 import io.qbase.freetube.data.db.AppDatabase
+import io.qbase.freetube.data.db.DownloadDao
 import io.qbase.freetube.data.db.SearchHistoryDao
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -50,6 +51,9 @@ object AppModule {
 
     @Provides
     fun provideSearchHistoryDao(db: AppDatabase): SearchHistoryDao = db.searchHistoryDao()
+
+    @Provides
+    fun provideDownloadDao(db: AppDatabase): DownloadDao = db.downloadDao()
 
     @Provides
     @Singleton

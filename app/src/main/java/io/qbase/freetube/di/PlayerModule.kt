@@ -3,6 +3,7 @@ package io.qbase.freetube.di
 import android.content.Context
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
@@ -37,13 +38,15 @@ object PlayerModule {
         )
 
     @Provides
-    fun provideMediaSourceFactory(client: OkHttpClient, cache: SimpleCache): MediaSource.Factory {
+    fun provideMediaSourceFactory(@ApplicationContext context: Context, client: OkHttpClient, cache: SimpleCache): MediaSource.Factory {
         // Same client and User-Agent as the extractor that resolved the URLs.
         val http = OkHttpDataSource.Factory(client).setUserAgent(USER_AGENT)
         val cached = CacheDataSource.Factory()
             .setCache(cache)
             .setUpstreamDataSourceFactory(http)
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
-        return FreeTubeMediaSourceFactory(cachedDataSource = cached, liveDataSource = http)
+        // Downloaded files are content:// documents; DefaultDataSource reads those directly and sends http(s) upstream.
+        val local = DefaultDataSource.Factory(context, cached)
+        return FreeTubeMediaSourceFactory(cachedDataSource = cached, liveDataSource = http, localDataSource = local)
     }
 }

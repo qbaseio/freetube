@@ -1,5 +1,6 @@
 package io.qbase.freetube.data.db
 
+import androidx.room.AutoMigration
 import androidx.room.Database
 import androidx.room.RoomDatabase
 
@@ -8,12 +9,16 @@ import androidx.room.RoomDatabase
  * Every version bump needs a migration (or an AutoMigration) — never use destructive migration.
  */
 @Database(
-    entities = [SearchHistoryEntity::class],
-    version = 1,
+    entities = [SearchHistoryEntity::class, DownloadEntity::class],
+    version = 2,
     exportSchema = true,
+    autoMigrations = [
+        AutoMigration(from = 1, to = 2), // M4: downloads table
+    ],
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun searchHistoryDao(): SearchHistoryDao
+    abstract fun downloadDao(): DownloadDao
 
     companion object {
         const val NAME = "freetube.db"
