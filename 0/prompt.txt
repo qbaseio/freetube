@@ -1,0 +1,1 @@
+make sure this android project is built with JDK 21
