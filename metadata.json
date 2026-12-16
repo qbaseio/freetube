@@ -1,0 +1,73 @@
+{
+  "cli_version": "0.14.1",
+  "checkpoint_id": "01M9ZMDN2BVGGRA2AWX2422TGE",
+  "strategy": "manual-commit",
+  "branch": "dev",
+  "checkpoints_count": 4,
+  "files_touched": [
+    "CLAUDE.md",
+    "app/build.gradle.kts",
+    "app/src/main/AndroidManifest.xml",
+    "app/src/main/java/io/qbase/freetube/MainActivity.kt",
+    "app/src/main/java/io/qbase/freetube/core/model/Video.kt",
+    "app/src/main/java/io/qbase/freetube/data/extractor/StreamInfoMapper.kt",
+    "app/src/main/java/io/qbase/freetube/di/PlayerModule.kt",
+    "app/src/main/java/io/qbase/freetube/player/DashManifest.kt",
+    "app/src/main/java/io/qbase/freetube/player/FreeTubeMediaSourceFactory.kt",
+    "app/src/main/java/io/qbase/freetube/player/HardwareCodecs.kt",
+    "app/src/main/java/io/qbase/freetube/player/PlaybackPlan.kt",
+    "app/src/main/java/io/qbase/freetube/player/PlaybackResolver.kt",
+    "app/src/main/java/io/qbase/freetube/player/PlaybackService.kt",
+    "app/src/main/java/io/qbase/freetube/player/PlayerConnection.kt",
+    "app/src/main/java/io/qbase/freetube/ui/navigation/FreeTubeNavHost.kt",
+    "app/src/main/java/io/qbase/freetube/ui/player/Fullscreen.kt",
+    "app/src/main/java/io/qbase/freetube/ui/player/MiniPlayer.kt",
+    "app/src/main/java/io/qbase/freetube/ui/player/PlayerObservation.kt",
+    "app/src/main/java/io/qbase/freetube/ui/player/Quality.kt",
+    "app/src/main/java/io/qbase/freetube/ui/player/VideoPlayer.kt",
+    "app/src/main/java/io/qbase/freetube/ui/screen/video/FullscreenState.kt",
+    "app/src/main/java/io/qbase/freetube/ui/screen/video/VideoDetailScreen.kt",
+    "app/src/main/java/io/qbase/freetube/ui/screen/video/VideoDetailViewModel.kt",
+    "app/src/main/res/drawable/ic_fullscreen.xml",
+    "app/src/main/res/drawable/ic_fullscreen_exit.xml",
+    "app/src/main/res/drawable/ic_pause.xml",
+    "app/src/main/res/drawable/ic_play_arrow.xml",
+    "app/src/main/res/drawable/ic_replay.xml",
+    "app/src/main/res/values/strings.xml",
+    "app/src/test/java/io/qbase/freetube/player/DashManifestTest.kt",
+    "app/src/test/java/io/qbase/freetube/player/PlaybackPlanTest.kt",
+    "docs/DESIGN.md",
+    "gradle.properties",
+    "gradle/libs.versions.toml"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 154,
+    "cache_creation_tokens": 192981,
+    "cache_read_tokens": 12625685,
+    "output_tokens": 88753,
+    "api_call_count": 77
+  },
+  "redaction": {
+    "replacements": 81,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 73,
+      "key_context": 8,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
