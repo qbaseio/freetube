@@ -8,7 +8,7 @@ FreeTube is an Android app for browsing YouTube without a Google account. It dow
 
 **Read [docs/DESIGN.md](docs/DESIGN.md) before any non-trivial change.** It is the source of truth for architecture, the download pipeline, background-playback requirements and milestones. When a change alters the design, update DESIGN.md in the same change.
 
-Current state: milestones M0 (setup), M1 (browsing) and M2 (playback) are done; M3 (ffmpeg) is next. See DESIGN.md §12.
+Current state: milestones M0 (setup), M1 (browsing), M2 (playback) and M3 (ffmpeg) are done; M4 (downloads) is next. See DESIGN.md §12.
 
 ## Build & run
 
@@ -19,6 +19,7 @@ Current state: milestones M0 (setup), M1 (browsing) and M2 (playback) are done; 
 ./gradlew testDebugUnitTest -Pfreetube.networkTests=true  # also run smoke tests against real YouTube
 ./gradlew connectedDebugAndroidTest # instrumented tests (device required)
 ./gradlew lint                     # Android lint
+tools/ffmpeg/build.sh              # rebuild jniLibs/<abi>/libffmpeg.so (~1 min; needs NDK 30.0.16248370 + gcc, make, pkg-config, nasm, gpg)
 ```
 
 - JDK 21 toolchain (resolved through foojay; see `gradle/gradle-daemon-jvm.properties`).
@@ -48,7 +49,8 @@ Kotlin, coroutines/Flow · Jetpack Compose + Material 3 · Navigation Compose ·
 - Background playback depends on: a foreground service of type `mediaPlayback`, `setWakeMode(C.WAKE_MODE_NETWORK)`, audio focus handling and `setHandleAudioBecomingNoisy(true)`. Don't remove any of them.
 - Stream URLs expire (about 6h). Never persist them. Re-resolve on HTTP 403, both in the player and in the downloader.
 - Downloads: OkHttp fetches streams in ranged chunks to local temp files, then ffmpeg processes **local files only** (mux with `-c copy`, or transcode audio). Don't point ffmpeg at remote URLs.
-- ffmpeg is accessed only through the `FfmpegRunner` interface. The binary ships as `jniLibs/<abi>/libffmpeg.so` (with `useLegacyPackaging = true`) and runs through `ProcessBuilder` from `nativeLibraryDir`. Its build scripts go in `tools/ffmpeg/`, and the build must be 16 KB page-aligned. FFmpegKit is retired: don't add it.
+- ffmpeg is accessed only through the `FfmpegRunner` interface. The binary ships as `jniLibs/<abi>/libffmpeg.so` (with `useLegacyPackaging = true`) and runs through `ProcessBuilder` from `nativeLibraryDir`. Its build script is `tools/ffmpeg/build.sh` (pinned versions, LGPL: no `--enable-gpl`), and the build must be 16 KB page-aligned (the script checks). To support a new format, add the needed demuxer/muxer/codec/parser to the script's configure lists and rebuild both ABIs. The binaries are committed. FFmpegKit is retired: don't add it.
+- Use `ProcessFfmpegRunner` through `FfmpegRunner`; build arguments with `FfmpegCommands` (inputs and outputs as `file:` paths in the cache). On Android, killing a process closes its pipes, so pipe reads can throw after a cancel: treat that as cancellation (see the runner).
 - ffmpeg command builders and stream-selection logic must be pure functions with unit tests.
 - Storage (DESIGN.md §6.7): downloads go into a user-picked folder granted through the Storage Access Framework (`OpenDocumentTree` + `takePersistableUriPermission`), in `Video/` and `Audio/` subfolders. Don't write to MediaStore collections and don't request `MANAGE_EXTERNAL_STORAGE` or legacy storage permissions. ffmpeg writes to the cache first; the finished file is then copied into the folder. Always handle a revoked grant.
 - The "Keep video" background mode must keep loading video with the screen off. Only "Audio only" mode disables the video track.

@@ -28,7 +28,7 @@ FreeTube is an Android app for browsing and watching YouTube content without a G
 ### 1.3 Legal and licensing notes
 
 - **NewPipeExtractor is GPL-3.0**, so the app as a whole must be GPL-3.0 compatible. Add a `LICENSE` (GPL-3.0) before the first release.
-- **ffmpeg** is LGPL-2.1+, or GPL if built with GPL components such as libx264. Both are fine under GPL-3.0. Ship the ffmpeg build configuration and source offer with the app (Settings → Open-source licenses).
+- **ffmpeg** is LGPL-2.1+, or GPL if built with GPL components such as libx264. Both are fine under GPL-3.0. The app's build (§6.3) is LGPL: ffmpeg plus LAME (LGPL-2.0+) and Opus (BSD-3-Clause). Ship the ffmpeg build configuration (`tools/ffmpeg/build.sh`, also printed by `ffmpeg -buildconf`), the three license texts and a source offer with the app (Settings → Open-source licenses, M6).
 - Add a disclaimer in the app: users are responsible for complying with YouTube's ToS and copyright law in their jurisdiction.
 
 ---
@@ -213,10 +213,21 @@ When the user taps **Download**, a bottom sheet offers:
 
 FFmpegKit, the common Android wrapper, was **retired in 2025** and its prebuilt binaries were removed. Plan:
 
-1. **Build ffmpeg ourselves** with the NDK for `arm64-v8a` and `x86_64` (emulator). Keep the build scripts in `tools/ffmpeg/` with a pinned ffmpeg version.
-   - Use a minimal configure: `--disable-everything` plus only the needed demuxers, muxers, parsers and decoders (mov/mp4, matroska/webm, mp3, ogg; aac, opus, vorbis, mp3, flac decoders) and encoders (`libmp3lame`, native `aac`, `libopus`), the protocol `file`, bitstream filters (`aac_adtstoasc`, …), and filters (`aresample`). This keeps it around 3–6 MB per ABI.
-   - The build must use **16 KB page alignment** (`-Wl,-z,max-page-size=16384`), which recent Android versions require.
-   - Prefer an LGPL build: avoid libx264 (no video encoding is needed).
+1. **Build ffmpeg ourselves** with the NDK for `arm64-v8a` and `x86_64` (emulator): `tools/ffmpeg/build.sh` (`ABIS=x86_64 tools/ffmpeg/build.sh` for one ABI).
+   - Pinned versions with SHA-256 checks: **ffmpeg 9.1**, **LAME 3.100**, **Opus 1.6.1**, built with **NDK r30** (`30.0.16248370`) for API 37. ffmpeg's tarball must also carry a valid signature from the FFmpeg release signing key (fingerprint `FCF986EA15E6E293A5644F10B4322F04D67658D8`), checked with `gpg` in a throwaway keyring. Sources and intermediates go to `tools/ffmpeg/build/` (git-ignored).
+   - Minimal configure: `--disable-everything` plus only what the pipeline uses:
+     - demuxers mov, matroska, mp3, aac, ogg, flac, wav and image (jpeg, png, webp);
+     - muxers mp4, ipod (m4a), mov, matroska, webm, mp3, ogg, opus, adts, flac;
+     - audio decoders (aac, mp3, opus, vorbis, flac) and the image decoders needed to probe cover art;
+     - encoders `libmp3lame`, native `aac` and `libopus`;
+     - the matching parsers, the bitstream filters `aac_adtstoasc`, `vp9_superframe`, `extract_extradata` and `av1_frame_split`, the filters `aresample`/`aformat`, and the protocols `file` and `pipe` only.
+     No network, no swscale, no avdevice, no ffprobe.
+   - Result: a 4.2 MB (arm64) or 4.9 MB (x86_64) static, stripped, position-independent executable that depends only on the system `libc` and `libm`.
+   - The build must use **16 KB page alignment** (`-Wl,-z,max-page-size=16384`), which recent Android versions require. The script checks every `LOAD` segment, and that there are no text relocations, and fails otherwise.
+   - LGPL build: no `--enable-gpl` and no libx264 (no video encoding is needed).
+   - Both ABIs keep ffmpeg's hand-written assembly: NEON on arm64 (assembled by clang), SSE/AVX on x86_64 (assembled by `nasm`).
+   - Host tools: the NDK, plus a host C compiler (ffmpeg's configure checks one and builds a small helper with it), `make`, `pkg-config` (finds Opus in the per-ABI prefix only), `nasm`, `gpg`, `curl`, `tar` and `xz`. The script checks for them first. On Debian/Ubuntu: `apt install build-essential pkg-config nasm gnupg curl xz-utils`.
+   - The built binaries are committed under `app/src/main/jniLibs/`, so a clone builds without the NDK. Rerun the script when bumping a version.
 2. **Packaging**: build ffmpeg as an executable named `libffmpeg.so`, put it under `app/src/main/jniLibs/<abi>/`, and set `packaging.jniLibs.useLegacyPackaging = true` so it is extracted to `nativeLibraryDir`. That is the one app location that is allowed to hold executables on modern Android. Run it with `ProcessBuilder`.
    - The alternative is to link libav* through JNI and call `ffmpeg_main`. That is more work and harder to cancel safely. The process approach isolates crashes and makes cancellation a simple `Process.destroy()`.
 3. Wrap it behind an interface so the implementation can be swapped (for example for a maintained FFmpegKit fork, or Media3 `Transformer` for the pure-mux case):
@@ -228,7 +239,22 @@ interface FfmpegRunner {
 }
 ```
 
-Parse progress with `-progress pipe:1 -nostats`: read the `out_time_us=` lines and divide by the known duration.
+`ProcessFfmpegRunner` is the implementation:
+- It runs `nativeLibraryDir/libffmpeg.so` with `-hide_banner -nostdin -nostats -loglevel warning -progress pipe:1` before the command's own arguments.
+- `FfmpegProgressParser` (pure) turns the `out_time_us=` / `progress=` blocks on stdout into `FfmpegProgress`. The fraction is the output time divided by the known duration.
+- stderr is drained in parallel; its last 40 lines go into `FfmpegException` when ffmpeg exits with a non-zero status.
+- Cancelling the flow sends SIGTERM, then SIGKILL after 2 s. The output file is then incomplete, and the caller deletes it.
+
+`FfmpegCommands` (pure) builds the argument lists, and `VideoContainer.forCodecs` picks the mux container:
+- H.264, VP9 or AV1 with AAC → MP4;
+- VP9 or AV1 with Opus → WebM;
+- anything else → MKV.
+
+Paths are passed as `file:<path>`, so a colon in a path is never read as a protocol. Cover art is embedded in MP3 (ID3 `APIC`) and M4A (`covr`). Ogg/Opus can't carry a cover as a stream, so Opus downloads have no cover.
+
+Tests:
+- JVM unit tests cover the parser and the commands, and drive the runner with a fake ffmpeg script.
+- `FfmpegDeviceTest` (instrumented) makes its fixtures on the device with `MediaCodec` + `MediaMuxer` (H.264, VP9, AAC, Opus), then muxes and transcodes them with the real binary.
 
 ### 6.4 Download pipeline
 
@@ -410,7 +436,7 @@ Also handle share/open intents for `youtube.com/watch`, `youtu.be`, `youtube.com
 | M0 ✅ | Project setup: Hilt, Room, DataStore, OkHttp, Coil, Navigation, NewPipe init + `Downloader` | App launches; NewPipe resolves a video id in a debug screen. Done 2026-12-16. |
 | M1 ✅ | Browse: kiosks, search (paging), video detail, channel, playlist | Navigation between all browse screens works. Done 2026-12-16. |
 | M2 ✅ | Playback: `PlaybackService`, `MediaController`, merged DASH sources, mini/full player, quality picker | Plays 1080p; **continues with screen off for 30 min**; lock-screen controls work. Done 2026-12-16. |
-| M3 | ffmpeg: NDK build scripts, `libffmpeg.so` packaging, `FfmpegRunner` + progress | Muxes fixture files on device for arm64 and x86_64. |
+| M3 ✅ | ffmpeg: NDK build scripts, `libffmpeg.so` packaging, `FfmpegRunner` + progress | Muxes fixture files on device for arm64 and x86_64. Done 2026-12-16: `FfmpegDeviceTest` passes on the Android 17 emulator for x86_64, and for arm64 under the emulator's ARM translation. Still to check on real arm64 hardware. |
 | M4 | Downloads: UIDT job, chunked downloader, mux/transcode, folder picker + export to the user's folder, Downloads screen | Downloads 1080p MP4 and MP3 192k into the chosen folder; resumes after airplane mode; revoked folder access is reported; plays offline in background. |
 | M5 | Library: subscriptions feed, history, local playlists, queue | Subscribed channel uploads appear in Home. |
 | M6 | Polish: PiP, sleep timer, share intents, settings, error states, licenses screen | Release APK built with R8; manual checklist passes. |

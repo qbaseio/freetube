@@ -37,6 +37,11 @@ android {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
     }
+    packaging {
+        // ffmpeg ships as jniLibs/<abi>/libffmpeg.so, an executable. It must be extracted to nativeLibraryDir,
+        // the one app location that may hold executables (DESIGN.md §6.3).
+        jniLibs.useLegacyPackaging = true
+    }
     buildFeatures {
         compose = true
         buildConfig = true
