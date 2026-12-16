@@ -1,0 +1,12 @@
+I want to create an Android app to browse YouTube videos. The app should use ffmpeg to download the video or audio in multiple resolutions/bitrates.  User must still playing the video/audio evenif the screen is off. Let create the design document in docs/DESIGN.md. Also create CLAUDE.md at the project root so the next claude code session can use it for later
+
+---
+
+Here are anwers to open questions you asked above
+- yes, keep video in backgroud should keep downloading video with the screen off
+- the downloads should be saved to a separate folders. App should ask user for file access permission
+- put SponsorBlock on the roadmap
+
+---
+
+commit the docs and start M0
