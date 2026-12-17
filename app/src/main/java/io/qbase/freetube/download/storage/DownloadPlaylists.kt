@@ -236,3 +236,25 @@ fun defaultSaveTo(last: String?, choices: List<String>): String? =
 fun alreadyInPlaylist(playlists: List<DownloadPlaylist>, playlist: String?, videoId: String): Boolean =
     playlists.firstOrNull { if (playlist == null) it.name == null else it.name.equals(playlist, ignoreCase = true) }
         ?.items?.any { it.videoId == videoId } == true
+
+/** The documents provider of shared storage, which serves `Download/`. */
+const val EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents"
+
+/** The only download folder (DESIGN.md §6.7): `Download/FreeTube` on the device's main storage. */
+const val FREETUBE_FOLDER_ID = "primary:Download/FreeTube"
+
+/** Whether a picked tree is `Download/FreeTube` on main storage; any other folder, SD cards included, is refused. */
+fun isFreeTubeFolder(authority: String?, treeDocumentId: String?): Boolean =
+    authority == EXTERNAL_STORAGE_AUTHORITY &&
+        treeDocumentId?.trimEnd('/')?.equals(FREETUBE_FOLDER_ID, ignoreCase = true) == true
+
+/**
+ * The playlist a download is exported into. Every download goes into a playlist (DESIGN.md §6.8); a row queued
+ * before M10 without one goes into "Video" or "Audio", the playlists M9 made of the old layout.
+ */
+fun exportPlaylist(row: DownloadEntity): String =
+    row.playlist ?: if (row.kind == DownloadKind.VIDEO) "Video" else "Audio"
+
+/** Whether unfinished downloads still target [playlist] (case ignored), which keeps it from being deleted. */
+fun hasUnfinishedDownloads(rows: List<DownloadEntity>, playlist: String): Boolean =
+    rows.any { it.status != DownloadStatus.COMPLETED && exportPlaylist(it).equals(playlist, ignoreCase = true) }

@@ -112,7 +112,7 @@ class DownloadEngineTest {
         assertArrayEquals(videoBytes, ffmpeg.inputs[0])
         assertArrayEquals(audioBytes, ffmpeg.inputs[1])
         assertTrue(args.containsAll(listOf("-c", "copy", "title=A title", "artist=Chan", "date=2023-11-14", "-f", "mp4")))
-        assertEquals(null to "A title [vid].mp4", exporter.exported.single())
+        assertEquals("Video" to "A title [vid].mp4", exporter.exported.single()) // queued before M10: by kind
 
         val row = dao.rows.getValue(id)
         assertEquals(DownloadStatus.COMPLETED, row.status)
@@ -145,7 +145,7 @@ class DownloadEngineTest {
         val args = ffmpeg.calls.single()
         assertTrue(args.containsAll(listOf("libmp3lame", "192k", "-map", "1:v:0")))
         assertTrue(args.any { it.endsWith("cover.img") })
-        assertEquals(null to "A title [vid].mp3", exporter.exported.single())
+        assertEquals("Audio" to "A title [vid].mp3", exporter.exported.single())
     }
 
     @Test
@@ -253,9 +253,9 @@ private class FakeFfmpeg : FfmpegRunner {
 
 private class FakeExporter : DownloadExporter {
     var lost = false
-    val exported = mutableListOf<Pair<String?, String>>()
+    val exported = mutableListOf<Pair<String, String>>()
 
-    override suspend fun export(source: File, playlist: String?, displayName: String): ExportedFile {
+    override suspend fun export(source: File, playlist: String, displayName: String): ExportedFile {
         if (lost) throw FolderAccessLostException("revoked")
         exported += playlist to displayName
         return ExportedFile("content://out/$displayName", displayName, source.length())
@@ -307,7 +307,7 @@ private class FakeDao : DownloadDao {
     override suspend fun deleteAll(ids: List<Long>) {
         ids.forEach(rows::remove)
     }
-    override suspend fun retargetPlaylist(from: String, to: String?) {
+    override suspend fun retargetPlaylist(from: String, to: String) {
         rows.values.filter { it.playlist.equals(from, ignoreCase = true) && it.status != DownloadStatus.COMPLETED }
             .forEach { row -> rows[row.id] = row.copy(playlist = to) }
     }

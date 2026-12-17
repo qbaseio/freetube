@@ -59,7 +59,7 @@ import io.qbase.freetube.download.DownloadNotifications
 import io.qbase.freetube.download.DownloadStatus
 import io.qbase.freetube.ui.components.MessageState
 import io.qbase.freetube.ui.components.VideoThumbnail
-import io.qbase.freetube.ui.download.rememberFolderPicker
+import io.qbase.freetube.ui.download.rememberFreeTubeFolderGrant
 
 /**
  * The Downloads tab (DESIGN.md §6.8): downloads in progress, then the playlists of the download folder, then
@@ -69,7 +69,7 @@ import io.qbase.freetube.ui.download.rememberFolderPicker
 @Composable
 fun DownloadsScreen(onOpenPlaylist: (String?) -> Unit, viewModel: DownloadsViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val pickFolder = rememberFolderPicker(viewModel::onFolderPicked)
+    val folderGrant = rememberFreeTubeFolderGrant(viewModel::onFolderPicked)
     val snackbar = remember { SnackbarHostState() }
     var removing by remember { mutableStateOf<DownloadEntity?>(null) }
     var creating by rememberSaveable { mutableStateOf(false) }
@@ -94,7 +94,8 @@ fun DownloadsScreen(onOpenPlaylist: (String?) -> Unit, viewModel: DownloadsViewM
             when (it) {
                 DownloadsEvent.FileMissing -> snackbar.showSnackbar(fileMissing)
                 DownloadsEvent.FolderUnusable -> snackbar.showSnackbar(folderFailed)
-                DownloadsEvent.PickFolder -> pickFolder()
+                is DownloadsEvent.NeedGrant -> folderGrant.request(it.folderExists)
+                DownloadsEvent.WrongFolder -> folderGrant.refused()
                 is DownloadsEvent.ChangeFailed -> snackbar.showSnackbar(resources.getString(changeFailedText(it.result)))
             }
         }
@@ -161,13 +162,10 @@ fun DownloadsScreen(onOpenPlaylist: (String?) -> Unit, viewModel: DownloadsViewM
                     Column {
                         Text(stringResource(R.string.nav_downloads))
                         Text(
-                            when (val name = state.folder.name) {
-                                null -> stringResource(R.string.download_folder_unset)
-                                else -> if (state.folder.usable) {
-                                    stringResource(R.string.download_folder_current, name)
-                                } else {
-                                    stringResource(R.string.download_folder_unavailable, name)
-                                }
+                            if (state.folder.usable) {
+                                stringResource(R.string.download_folder_current, stringResource(R.string.download_folder_path))
+                            } else {
+                                stringResource(R.string.download_folder_no_access)
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -178,8 +176,9 @@ fun DownloadsScreen(onOpenPlaylist: (String?) -> Unit, viewModel: DownloadsViewM
                     IconButton(onClick = { creating = true }, enabled = !state.busy) {
                         Icon(painterResource(R.drawable.ic_add), contentDescription = stringResource(R.string.action_new_playlist))
                     }
-                    IconButton(onClick = pickFolder) {
-                        Icon(painterResource(R.drawable.ic_folder), contentDescription = stringResource(R.string.download_folder_change))
+                    // The folder is fixed (DESIGN.md §6.7): only access can be granted, when it's missing.
+                    if (!state.folder.usable) {
+                        TextButton(onClick = viewModel::requestGrant) { Text(stringResource(R.string.download_folder_grant)) }
                     }
                 },
             )
@@ -187,7 +186,7 @@ fun DownloadsScreen(onOpenPlaylist: (String?) -> Unit, viewModel: DownloadsViewM
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            if (state.folderProblem) FolderBanner(onChoose = pickFolder)
+            if (state.folderProblem) FolderBanner(onChoose = viewModel::requestGrant)
             PullToRefreshBox(isRefreshing = state.refreshing, onRefresh = viewModel::refresh, modifier = Modifier.fillMaxSize()) {
                 if (state.loaded && state.isEmpty) {
                     MessageState(stringResource(R.string.downloads_empty), Modifier.fillMaxSize())
@@ -312,6 +311,7 @@ internal fun changeFailedText(result: ChangeResult): Int = when (result) {
     ChangeResult.INVALID_NAME -> R.string.download_playlist_name_invalid
     ChangeResult.NAME_TAKEN -> R.string.download_playlist_name_taken
     ChangeResult.FOLDER_UNUSABLE -> R.string.download_folder_lost
+    ChangeResult.HAS_DOWNLOADS -> R.string.download_playlist_has_downloads
     ChangeResult.DONE, ChangeResult.FAILED -> R.string.download_playlist_change_failed
 }
 
@@ -324,7 +324,7 @@ private fun FolderBanner(onChoose: () -> Unit) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.download_folder_lost), color = MaterialTheme.colorScheme.onErrorContainer)
             TextButton(onClick = onChoose, modifier = Modifier.align(Alignment.End)) {
-                Text(stringResource(R.string.download_folder_choose))
+                Text(stringResource(R.string.download_folder_grant))
             }
         }
     }

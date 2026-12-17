@@ -68,8 +68,10 @@ sealed interface VideoDetailUiState {
 
 /** One-off events for the screen. */
 sealed interface VideoDetailEvent {
-    /** No usable download folder yet: explain, then open the folder picker. */
-    data object NeedFolder : VideoDetailEvent
+    /** No access to Download/FreeTube yet: run the grant flow. [folderExists]: the app could create it. */
+    data class NeedFolder(val folderExists: Boolean) : VideoDetailEvent
+    /** Another folder than Download/FreeTube was picked. */
+    data object WrongFolder : VideoDetailEvent
     data object DownloadQueued : VideoDetailEvent
     data object FolderUnusable : VideoDetailEvent
 }
@@ -101,10 +103,12 @@ class VideoDetailViewModel @Inject constructor(
     private val _events = Channel<VideoDetailEvent>(Channel.BUFFERED)
     val events: Flow<VideoDetailEvent> = _events.receiveAsFlow()
 
-    /** A download chosen before the folder was picked. */
-    private var pendingDownload: Pair<DownloadSpec, Long?>? = null
+    /** A download chosen before access to the folder was granted. */
+    private var pendingDownload: PendingDownload? = null
 
-    /** The playlist chosen in the download sheet; null for no playlist (DESIGN.md §6.8). */
+    private data class PendingDownload(val spec: DownloadSpec, val estimatedBytes: Long?, val playlist: String)
+
+    /** The playlist chosen in the download sheet; null until one is chosen, and none means no download (DESIGN.md §6.8). */
     private val savePlaylist = MutableStateFlow<String?>(null)
 
     /** The download sheet's **Save to** row. */
@@ -185,37 +189,43 @@ class VideoDetailViewModel @Inject constructor(
         }
     }
 
-    fun selectSavePlaylist(name: String?) {
+    fun selectSavePlaylist(name: String) {
         savePlaylist.value = name
     }
 
+    /** Downloads into the chosen playlist; the sheet offers no option until one is chosen. */
     fun download(spec: DownloadSpec, estimatedBytes: Long?) {
+        val playlist = savePlaylist.value ?: return
         viewModelScope.launch {
+            val pending = PendingDownload(spec, estimatedBytes, playlist)
             if (folder.isUsable()) {
-                enqueue(spec, estimatedBytes)
+                enqueue(pending)
             } else {
-                pendingDownload = spec to estimatedBytes
-                _events.send(VideoDetailEvent.NeedFolder)
+                pendingDownload = pending
+                _events.send(VideoDetailEvent.NeedFolder(folder.prepare()))
             }
         }
     }
 
     fun onFolderPicked(tree: Uri) {
         viewModelScope.launch {
-            folder.grant(tree)
+            if (!folder.grant(tree)) {
+                _events.send(VideoDetailEvent.WrongFolder)
+                return@launch
+            }
             if (!folder.isUsable()) {
                 _events.send(VideoDetailEvent.FolderUnusable)
                 return@launch
             }
             downloads.retryFolderFailures()
-            pendingDownload?.let { (spec, bytes) -> enqueue(spec, bytes) }
+            pendingDownload?.let { enqueue(it) }
             pendingDownload = null
         }
     }
 
-    private suspend fun enqueue(spec: DownloadSpec, estimatedBytes: Long?) {
+    private suspend fun enqueue(download: PendingDownload) {
         val loaded = _state.value as? VideoDetailUiState.Loaded ?: return
-        val playlist = savePlaylist.value
+        val (spec, estimatedBytes, playlist) = download
         downloads.enqueue(loaded.detail.summary, spec, estimatedBytes, playlist)
         settings.update { it.copy(downloadLastPlaylist = playlist) }
         _events.send(VideoDetailEvent.DownloadQueued)

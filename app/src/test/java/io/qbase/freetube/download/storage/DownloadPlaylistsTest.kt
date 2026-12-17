@@ -183,4 +183,38 @@ class DownloadPlaylistsTest {
         assertFalse(alreadyInPlaylist(playlists, null, "AAAAAAAAAAA"))
         assertTrue(alreadyInPlaylist(playlists, null, "BBBBBBBBBBB"))
     }
+
+    @Test
+    fun `only Download FreeTube on main storage is accepted`() {
+        val authority = EXTERNAL_STORAGE_AUTHORITY
+        assertTrue(isFreeTubeFolder(authority, "primary:Download/FreeTube"))
+        assertTrue(isFreeTubeFolder(authority, "primary:download/freetube/"))
+        assertFalse(isFreeTubeFolder(authority, "primary:Download"))
+        assertFalse(isFreeTubeFolder(authority, "primary:Download/FreeTube/Book"))
+        assertFalse(isFreeTubeFolder(authority, "primary:Download/Kiem-chuc-dai-hoang"))
+        assertFalse(isFreeTubeFolder(authority, "primary:Music/FreeTube"))
+        assertFalse(isFreeTubeFolder(authority, "1A2B-3C4D:Download/FreeTube")) // an SD card
+        assertFalse(isFreeTubeFolder("com.android.providers.downloads.documents", "primary:Download/FreeTube"))
+        assertFalse(isFreeTubeFolder(null, null))
+    }
+
+    @Test
+    fun `every download exports into a playlist, old rows by their kind`() {
+        assertEquals("Book", exportPlaylist(row(1, "AAAAAAAAAAA", null, status = DownloadStatus.QUEUED, playlist = "Book")))
+        assertEquals("Audio", exportPlaylist(row(2, "AAAAAAAAAAA", null, status = DownloadStatus.QUEUED)))
+        assertEquals("Video", exportPlaylist(row(3, "AAAAAAAAAAA", null, status = DownloadStatus.QUEUED).copy(kind = DownloadKind.VIDEO)))
+    }
+
+    @Test
+    fun `a playlist with unfinished downloads is busy, finished ones don't count`() {
+        val rows = listOf(
+            row(1, "AAAAAAAAAAA", null, status = DownloadStatus.PAUSED, playlist = "Book"),
+            row(2, "BBBBBBBBBBB", uri("$root/Mix/x.m4a"), playlist = "Mix"),
+            row(3, "CCCCCCCCCCC", null, status = DownloadStatus.FAILED), // from before M10: goes to "Audio"
+        )
+        assertTrue(hasUnfinishedDownloads(rows, "book"))
+        assertFalse(hasUnfinishedDownloads(rows, "Mix"))
+        assertTrue(hasUnfinishedDownloads(rows, "Audio"))
+        assertFalse(hasUnfinishedDownloads(rows, "Video"))
+    }
 }

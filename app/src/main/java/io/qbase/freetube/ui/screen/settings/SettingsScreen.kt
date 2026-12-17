@@ -34,7 +34,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -60,7 +59,7 @@ import io.qbase.freetube.data.prefs.ThemeMode
 import io.qbase.freetube.data.prefs.VideoCodec
 import io.qbase.freetube.ui.components.FullScreenLoading
 import io.qbase.freetube.ui.download.audioLabel
-import io.qbase.freetube.ui.download.rememberFolderPicker
+import io.qbase.freetube.ui.download.rememberFreeTubeFolderGrant
 
 private val QUALITIES = listOf(2160, 1440, 1080, 720, 480, 360, 240, 144)
 
@@ -68,15 +67,23 @@ private val QUALITIES = listOf(2160, 1440, 1080, 720, 480, 360, 240, 144)
 @Composable
 fun SettingsScreen(onBack: () -> Unit, onOpenLicenses: () -> Unit, viewModel: SettingsViewModel = hiltViewModel()) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
-    val folderName by viewModel.folderName.collectAsStateWithLifecycle()
-    val pickFolder = rememberFolderPicker(viewModel::onFolderPicked)
+    val folderUsable by viewModel.folderUsable.collectAsStateWithLifecycle()
+    val folderGrant = rememberFreeTubeFolderGrant(viewModel::onFolderPicked)
     val snackbar = remember { SnackbarHostState() }
     val folderFailed = stringResource(R.string.download_folder_failed)
     LifecycleResumeEffect(viewModel) {
         viewModel.refreshFolder() // the grant may have been revoked meanwhile
         onPauseOrDispose {}
     }
-    LaunchedEffect(viewModel) { viewModel.folderFailed.collect { snackbar.showSnackbar(folderFailed) } }
+    LaunchedEffect(viewModel) {
+        viewModel.folderEvents.collect {
+            when (it) {
+                is SettingsViewModel.FolderEvent.NeedGrant -> folderGrant.request(it.folderExists)
+                SettingsViewModel.FolderEvent.WrongFolder -> folderGrant.refused()
+                SettingsViewModel.FolderEvent.Unusable -> snackbar.showSnackbar(folderFailed)
+            }
+        }
+    }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
@@ -157,10 +164,17 @@ fun SettingsScreen(onBack: () -> Unit, onOpenLicenses: () -> Unit, viewModel: Se
 
             item { Section(R.string.settings_section_downloads) }
             item {
+                // The folder is fixed (DESIGN.md §6.7): only access can be granted, when it's missing.
                 ListItem(
                     headlineContent = { Text(stringResource(R.string.settings_download_folder)) },
-                    supportingContent = { Text(folderName ?: stringResource(R.string.settings_download_folder_unset)) },
-                    modifier = Modifier.clickable(onClick = pickFolder),
+                    supportingContent = {
+                        Text(stringResource(if (folderUsable) R.string.download_folder_path else R.string.download_folder_no_access))
+                    },
+                    trailingContent = if (folderUsable) {
+                        null
+                    } else {
+                        { TextButton(onClick = viewModel::requestGrant) { Text(stringResource(R.string.download_folder_grant)) } }
+                    },
                 )
             }
             item {

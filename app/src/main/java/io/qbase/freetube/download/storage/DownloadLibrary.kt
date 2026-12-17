@@ -37,7 +37,7 @@ data class LibraryState(
     val elsewhere: List<DownloadEntity> = emptyList(),
 )
 
-enum class ChangeResult { DONE, INVALID_NAME, NAME_TAKEN, FOLDER_UNUSABLE, FAILED }
+enum class ChangeResult { DONE, INVALID_NAME, NAME_TAKEN, FOLDER_UNUSABLE, FAILED, HAS_DOWNLOADS }
 
 /**
  * The download playlists: scans the granted folder, merges the scan with the downloads table, and makes the
@@ -99,13 +99,16 @@ class DownloadLibrary @Inject constructor(
         }
     }
 
-    /** Deletes the folder with its files. Unfinished downloads that target it go to Unsorted. */
+    /**
+     * Deletes the folder with its files. Refused while unfinished downloads target it: every download goes into
+     * a playlist, so they would have nowhere to go (DESIGN.md §6.8).
+     */
     suspend fun deletePlaylist(playlist: DownloadPlaylist): ChangeResult {
         val old = playlist.name ?: return ChangeResult.FAILED // Unsorted can't be deleted
         return change {
             folder.folderLock.withLock {
+                if (hasUnfinishedDownloads(dao.all(), old)) return@change ChangeResult.HAS_DOWNLOADS
                 if (!DocumentsContract.deleteDocument(resolver, playlist.uri.toUri())) return@change ChangeResult.FAILED
-                dao.retargetPlaylist(old, null)
             }
             // The folder is gone from the scan, so the merge can't tell its rows were deleted: remove them here.
             dao.deleteAll(playlist.items.mapNotNull { it.downloadId })
@@ -114,15 +117,15 @@ class DownloadLibrary @Inject constructor(
         }
     }
 
-    /** Moves [item] into the playlist [to] (null: Unsorted), creating its folder if needed. */
-    suspend fun move(item: DownloadItem, to: String?): ChangeResult {
-        val target = to?.let { DownloadFileNames.folderName(it) ?: return ChangeResult.INVALID_NAME }
-        if (target != null && target.equals(item.playlist, ignoreCase = true) || target == null && item.playlist == null) return ChangeResult.DONE
+    /** Moves [item] into the playlist [to], creating its folder if needed. Nothing moves into Unsorted (DESIGN.md §6.8). */
+    suspend fun move(item: DownloadItem, to: String): ChangeResult {
+        val target = DownloadFileNames.folderName(to) ?: return ChangeResult.INVALID_NAME
+        if (target.equals(item.playlist, ignoreCase = true)) return ChangeResult.DONE
         return change { tree ->
             val source = _state.value.playlists.firstOrNull { p -> p.items.any { it.file.documentId == item.file.documentId } }
                 ?: return@change ChangeResult.FAILED
             val rootId = DocumentsContract.getTreeDocumentId(tree)
-            val targetId = if (target == null) rootId else folder.folderLock.withLock {
+            val targetId = folder.folderLock.withLock {
                 resolver.documentChildren(tree, rootId).firstOrNull { it.isDirectory && it.name.equals(target, ignoreCase = true) }?.documentId
                     ?: DocumentsContract.createDocument(resolver, DocumentsContract.buildDocumentUriUsingTree(tree, rootId), Document.MIME_TYPE_DIR, target)
                         ?.let(DocumentsContract::getDocumentId)

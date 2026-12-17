@@ -32,7 +32,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-data class FolderState(val name: String?, val usable: Boolean)
+/** Whether the app can use `Download/FreeTube` (DESIGN.md §6.7). */
+data class FolderState(val usable: Boolean)
 
 data class DownloadsUiState(
     /** Unfinished downloads: queued, running, paused or failed. */
@@ -40,7 +41,7 @@ data class DownloadsUiState(
     val playlists: List<DownloadPlaylist> = emptyList(),
     /** Finished downloads outside the current folder (DESIGN.md §6.8). */
     val elsewhere: List<DownloadEntity> = emptyList(),
-    val folder: FolderState = FolderState(null, usable = true),
+    val folder: FolderState = FolderState(usable = true),
     val loaded: Boolean = false,
     /** A playlist change is running. */
     val busy: Boolean = false,
@@ -59,8 +60,10 @@ data class DownloadsUiState(
 sealed interface DownloadsEvent {
     data object FileMissing : DownloadsEvent
     data object FolderUnusable : DownloadsEvent
-    /** Retrying needs a usable folder first: open the folder picker. */
-    data object PickFolder : DownloadsEvent
+    /** Access to Download/FreeTube is needed: run the grant flow. [folderExists]: the app could create it. */
+    data class NeedGrant(val folderExists: Boolean) : DownloadsEvent
+    /** Another folder than Download/FreeTube was picked. */
+    data object WrongFolder : DownloadsEvent
     /** A playlist change didn't go through. */
     data class ChangeFailed(val result: ChangeResult) : DownloadsEvent
 }
@@ -74,7 +77,7 @@ class DownloadsViewModel @Inject constructor(
     private val playerConnection: PlayerConnection,
 ) : ViewModel() {
 
-    private val folderState = MutableStateFlow(FolderState(null, usable = true))
+    private val folderState = MutableStateFlow(FolderState(usable = true))
     private val refreshing = MutableStateFlow(false)
 
     val state: StateFlow<DownloadsUiState> = combine(
@@ -137,19 +140,25 @@ class DownloadsViewModel @Inject constructor(
     }
 
     private suspend fun refreshFolderNow() {
-        folderState.value = FolderState(folder.displayName(), folder.isUsable())
+        folderState.value = FolderState(folder.isUsable())
     }
+
+    /** Grant access to Download/FreeTube: creates it if needed, then the screen explains and opens the picker. */
+    fun requestGrant() = launch { _events.send(DownloadsEvent.NeedGrant(folder.prepare())) }
 
     fun onFolderPicked(tree: Uri) {
         viewModelScope.launch {
-            folder.grant(tree)
+            if (!folder.grant(tree)) {
+                _events.send(DownloadsEvent.WrongFolder)
+                return@launch
+            }
             refreshFolderNow()
             library.refresh()
             if (folder.isUsable()) repository.retryFolderFailures() else _events.send(DownloadsEvent.FolderUnusable)
         }
     }
 
-    fun createPlaylist(name: String) = change { if (folder.isUsable()) library.createPlaylist(name) else needFolder() }
+    fun createPlaylist(name: String) = change { if (folder.isUsable()) library.createPlaylist(name) else needGrant() }
     fun renamePlaylist(playlist: DownloadPlaylist, name: String) = change { library.renamePlaylist(playlist, name) }
     fun deletePlaylist(playlist: DownloadPlaylist) = change { library.deletePlaylist(playlist) }
 
@@ -159,7 +168,7 @@ class DownloadsViewModel @Inject constructor(
     fun pause(download: DownloadEntity) = launch { repository.pause(download.id) }
     fun resume(download: DownloadEntity) = launch {
         if (download.errorKind == DownloadError.FOLDER_ACCESS_LOST && !folder.isUsable()) {
-            _events.send(DownloadsEvent.PickFolder)
+            _events.send(DownloadsEvent.NeedGrant(folder.prepare()))
         } else {
             repository.resume(download.id)
         }
@@ -181,8 +190,8 @@ class DownloadsViewModel @Inject constructor(
         playerConnection.playFile(download.videoId, download.title, download.channel, download.thumbnailUrl, uri.toUri())
     }
 
-    private suspend fun needFolder(): ChangeResult {
-        _events.send(DownloadsEvent.PickFolder)
+    private suspend fun needGrant(): ChangeResult {
+        _events.send(DownloadsEvent.NeedGrant(folder.prepare()))
         return ChangeResult.DONE
     }
 

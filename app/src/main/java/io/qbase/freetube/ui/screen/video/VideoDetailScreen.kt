@@ -47,8 +47,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import io.qbase.freetube.R
 import io.qbase.freetube.ui.download.DownloadSheet
-import io.qbase.freetube.ui.download.FolderExplanationDialog
-import io.qbase.freetube.ui.download.rememberFolderPicker
+import io.qbase.freetube.ui.download.rememberFreeTubeFolderGrant
 import io.qbase.freetube.ui.download.rememberNotificationPermissionRequest
 import io.qbase.freetube.ui.player.VideoPlayer
 import io.qbase.freetube.ui.player.rememberPlayerObservation
@@ -127,33 +126,24 @@ fun VideoDetailScreen(
 
     // Downloads: sheet, first-download folder flow, confirmation.
     var showSheet by rememberSaveable { mutableStateOf(false) }
-    var explainFolder by rememberSaveable { mutableStateOf(false) }
     var showQueue by rememberSaveable { mutableStateOf(false) }
     if (showQueue) {
         controller?.let { QueueSheet(it, onOpenVideo = actions.openVideo, onDismiss = { showQueue = false }) }
     }
     val snackbar = remember { SnackbarHostState() }
-    val pickFolder = rememberFolderPicker(viewModel::onFolderPicked)
+    val folderGrant = rememberFreeTubeFolderGrant(viewModel::onFolderPicked)
     val askNotifications = rememberNotificationPermissionRequest()
     val queued = stringResource(R.string.download_queued)
     val folderFailed = stringResource(R.string.download_folder_failed)
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
-                VideoDetailEvent.NeedFolder -> explainFolder = true
+                is VideoDetailEvent.NeedFolder -> folderGrant.request(event.folderExists)
+                VideoDetailEvent.WrongFolder -> folderGrant.refused()
                 VideoDetailEvent.DownloadQueued -> snackbar.showSnackbar(queued)
                 VideoDetailEvent.FolderUnusable -> snackbar.showSnackbar(folderFailed)
             }
         }
-    }
-    if (explainFolder) {
-        FolderExplanationDialog(
-            onChoose = {
-                explainFolder = false
-                pickFolder()
-            },
-            onDismiss = { explainFolder = false },
-        )
     }
     val saveTarget by viewModel.saveTarget.collectAsStateWithLifecycle()
     LaunchedEffect(showSheet) { if (showSheet) viewModel.onDownloadSheetOpened() }

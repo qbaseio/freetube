@@ -100,7 +100,7 @@ interface DownloadDao {
     @Query("DELETE FROM downloads WHERE id IN (:ids)")
     suspend fun deleteAll(ids: List<Long>)
 
-    /** Unfinished downloads follow their playlist when it is renamed ([to] a name) or deleted ([to] null). */
+    /** Unfinished downloads follow their playlist when it is renamed. */
     @Query("UPDATE downloads SET playlist = :to WHERE playlist = :from COLLATE NOCASE AND status != 'COMPLETED'")
-    suspend fun retargetPlaylist(from: String, to: String?)
+    suspend fun retargetPlaylist(from: String, to: String)
 }

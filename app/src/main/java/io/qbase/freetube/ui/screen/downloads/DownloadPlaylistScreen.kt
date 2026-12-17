@@ -81,7 +81,6 @@ fun DownloadPlaylistScreen(onBack: () -> Unit, viewModel: DownloadPlaylistViewMo
 
     moving?.let { item ->
         MoveDialog(
-            current = item.playlist,
             others = state.otherPlaylists,
             onMove = { to -> viewModel.move(item, to); moving = null },
             onNew = { movingToNew = item; moving = null },
@@ -250,9 +249,9 @@ private fun ItemRow(item: DownloadItem, enabled: Boolean, onClick: () -> Unit, o
     }
 }
 
-/** Where to move a file: another playlist, Unsorted, or a new playlist. */
+/** Where to move a file: another playlist or a new one. Nothing moves into Unsorted (DESIGN.md §6.8). */
 @Composable
-private fun MoveDialog(current: String?, others: List<String>, onMove: (String?) -> Unit, onNew: () -> Unit, onDismiss: () -> Unit) {
+private fun MoveDialog(others: List<String>, onMove: (String) -> Unit, onNew: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.download_move_title)) },
@@ -264,15 +263,6 @@ private fun MoveDialog(current: String?, others: List<String>, onMove: (String?)
                         leadingContent = { Icon(painterResource(R.drawable.ic_folder), null) },
                         modifier = Modifier.clickable { onMove(name) },
                     )
-                }
-                if (current != null) {
-                    item(key = "unsorted") {
-                        ListItem(
-                            headlineContent = { Text(stringResource(R.string.download_playlist_unsorted)) },
-                            leadingContent = { Icon(painterResource(R.drawable.ic_folder), null) },
-                            modifier = Modifier.clickable { onMove(null) },
-                        )
-                    }
                 }
                 item(key = "new") {
                     ListItem(

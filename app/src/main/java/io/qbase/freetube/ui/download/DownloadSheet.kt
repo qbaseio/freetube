@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SecondaryTabRow
@@ -19,6 +20,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
@@ -39,10 +41,13 @@ import io.qbase.freetube.download.AudioDownloadOption
 import io.qbase.freetube.download.VideoDownloadOption
 import io.qbase.freetube.player.VideoCodecFamily
 
-/** The sheet's **Save to** row (DESIGN.md §6.8): the playlists to offer, the one chosen (null: no playlist). */
+/** The sheet's **Save to** row (DESIGN.md §6.8): the playlists to offer and the one chosen (null: none yet). */
 data class SaveTarget(val playlists: List<String> = emptyList(), val selected: String? = null, val alreadyThere: Boolean = false)
 
-/** The bottom sheet behind the Download button (DESIGN.md §6.2): where to save, then a Video tab and an Audio tab. */
+/**
+ * The bottom sheet behind the Download button (DESIGN.md §6.2): the playlist to save into, then a Video tab and an
+ * Audio tab. Every download goes into a playlist, so the options are disabled until one is chosen (§6.8).
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DownloadSheet(
@@ -55,7 +60,7 @@ fun DownloadSheet(
     defaultVideo: VideoDownloadOption? = null,
     defaultAudio: AudioDownloadOption? = null,
     saveTo: SaveTarget = SaveTarget(),
-    onSaveTo: (String?) -> Unit = {},
+    onSaveTo: (String) -> Unit = {},
 ) {
     var tab by rememberSaveable { mutableIntStateOf(if (videoOptions.isEmpty()) 1 else 0) }
     val context = LocalContext.current
@@ -78,6 +83,14 @@ fun DownloadSheet(
             val originalNote = stringResource(R.string.download_audio_original_note)
             val convertNote = stringResource(R.string.download_audio_upsample_note)
             val defaultLabel = stringResource(R.string.download_default_choice)
+            val canDownload = saveTo.selected != null
+            // Options look disabled until a playlist is chosen.
+            val itemColors = if (canDownload) {
+                ListItemDefaults.colors()
+            } else {
+                val faded = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                ListItemDefaults.colors(headlineColor = faded, supportingColor = faded, overlineColor = faded)
+            }
             val videoList = listOfNotNull(defaultVideo) + videoOptions.filter { it != defaultVideo }
             val audioList = listOfNotNull(defaultAudio) + audioOptions.filter { it != defaultAudio }
             LazyColumn(Modifier.fillMaxWidth()) {
@@ -89,7 +102,8 @@ fun DownloadSheet(
                             overlineContent = if (option == defaultVideo) ({ Text(defaultLabel) }) else null,
                             headlineContent = { Text(qualityLabel(spec.height, spec.fps)) },
                             supportingContent = { Text(listOfNotNull(codecLabel(spec.codec), size(option.estimatedBytes)).joinToString(" · ")) },
-                            modifier = Modifier.clickable { onVideo(option) },
+                            modifier = Modifier.clickable(enabled = canDownload) { onVideo(option) },
+                            colors = itemColors,
                         )
                     }
                 } else {
@@ -103,7 +117,8 @@ fun DownloadSheet(
                             supportingContent = {
                                 Text(listOfNotNull(if (original) originalNote else convertNote, size(option.estimatedBytes)).joinToString(" · "))
                             },
-                            modifier = Modifier.clickable { onAudio(option) },
+                            modifier = Modifier.clickable(enabled = canDownload) { onAudio(option) },
+                            colors = itemColors,
                         )
                     }
                 }
@@ -113,12 +128,17 @@ fun DownloadSheet(
 }
 
 @Composable
-private fun SaveToRow(target: SaveTarget, onSelect: (String?) -> Unit) {
+private fun SaveToRow(target: SaveTarget, onSelect: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     var naming by remember { mutableStateOf(false) }
     Box {
         ListItem(
-            headlineContent = { Text(target.selected ?: stringResource(R.string.download_playlist_none)) },
+            headlineContent = {
+                Text(
+                    target.selected ?: stringResource(R.string.download_playlist_required),
+                    color = if (target.selected == null) MaterialTheme.colorScheme.primary else Color.Unspecified,
+                )
+            },
             overlineContent = { Text(stringResource(R.string.download_save_to)) },
             supportingContent = if (target.alreadyThere) {
                 { Text(stringResource(R.string.download_playlist_already), color = MaterialTheme.colorScheme.error) }
@@ -127,7 +147,8 @@ private fun SaveToRow(target: SaveTarget, onSelect: (String?) -> Unit) {
             },
             leadingContent = { Icon(painterResource(R.drawable.ic_folder), contentDescription = null) },
             trailingContent = { Icon(painterResource(R.drawable.ic_arrow_drop_down), contentDescription = null) },
-            modifier = Modifier.clickable { open = true },
+            // With no playlists yet, there is nothing to pick: name a new one right away.
+            modifier = Modifier.clickable { if (target.playlists.isEmpty()) naming = true else open = true },
         )
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             target.playlists.forEach { name ->
@@ -141,11 +162,6 @@ private fun SaveToRow(target: SaveTarget, onSelect: (String?) -> Unit) {
                 text = { Text(stringResource(R.string.download_playlist_new)) },
                 leadingIcon = { Icon(painterResource(R.drawable.ic_add), null) },
                 onClick = { open = false; naming = true },
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.download_playlist_none)) },
-                trailingIcon = if (target.selected == null) ({ Icon(painterResource(R.drawable.ic_check), null) }) else null,
-                onClick = { open = false; onSelect(null) },
             )
         }
     }

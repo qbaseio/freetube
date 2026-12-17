@@ -76,8 +76,8 @@ class DownloadPlaylistViewModel @Inject constructor(
         playerConnection.playFiles(items.map { it.toLocalFile() }, shuffle = true)
     }
 
-    /** Moves [item] to the playlist [to]; null for Unsorted. A new name creates the playlist. */
-    fun move(item: DownloadItem, to: String?) = change { library.move(item, to) }
+    /** Moves [item] to the playlist [to]; a new name creates the playlist. */
+    fun move(item: DownloadItem, to: String) = change { library.move(item, to) }
 
     fun delete(item: DownloadItem) = change { library.delete(item) }
 

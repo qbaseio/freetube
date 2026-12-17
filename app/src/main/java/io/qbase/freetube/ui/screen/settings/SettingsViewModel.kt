@@ -30,14 +30,26 @@ class SettingsViewModel @Inject constructor(
     /** Null until loaded. */
     val settings: StateFlow<Settings?> = repository.settings.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    private val _folderName = MutableStateFlow<String?>(null)
-    val folderName: StateFlow<String?> = _folderName.asStateFlow()
+    /** Whether the app can use Download/FreeTube, the one download folder (DESIGN.md §6.7). */
+    private val _folderUsable = MutableStateFlow(true)
+    val folderUsable: StateFlow<Boolean> = _folderUsable.asStateFlow()
 
-    private val _folderFailed = Channel<Unit>(Channel.CONFLATED)
-    val folderFailed: Flow<Unit> = _folderFailed.receiveAsFlow()
+    private val _folderEvents = Channel<FolderEvent>(Channel.BUFFERED)
+    val folderEvents: Flow<FolderEvent> = _folderEvents.receiveAsFlow()
+
+    sealed interface FolderEvent {
+        data class NeedGrant(val folderExists: Boolean) : FolderEvent
+        data object WrongFolder : FolderEvent
+        data object Unusable : FolderEvent
+    }
 
     fun refreshFolder() {
-        viewModelScope.launch { _folderName.value = if (folder.isUsable()) folder.displayName() else null }
+        viewModelScope.launch { _folderUsable.value = folder.isUsable() }
+    }
+
+    /** Creates Download/FreeTube if needed; the screen then explains and opens the picker. */
+    fun requestGrant() {
+        viewModelScope.launch { _folderEvents.send(FolderEvent.NeedGrant(folder.prepare())) }
     }
 
     fun update(transform: (Settings) -> Settings) {
@@ -46,8 +58,11 @@ class SettingsViewModel @Inject constructor(
 
     fun onFolderPicked(tree: Uri) {
         viewModelScope.launch {
-            folder.grant(tree)
-            if (folder.isUsable()) downloads.retryFolderFailures() else _folderFailed.send(Unit)
+            when {
+                !folder.grant(tree) -> _folderEvents.send(FolderEvent.WrongFolder)
+                folder.isUsable() -> downloads.retryFolderFailures()
+                else -> _folderEvents.send(FolderEvent.Unusable)
+            }
             refreshFolder()
         }
     }
