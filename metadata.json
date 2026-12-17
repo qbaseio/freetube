@@ -1,0 +1,75 @@
+{
+  "cli_version": "0.14.1",
+  "checkpoint_id": "01MA0W9CPMJY7MWV43T3J17EN3",
+  "strategy": "manual-commit",
+  "branch": "dev",
+  "checkpoints_count": 4,
+  "files_touched": [
+    ".gitignore",
+    "CLAUDE.md",
+    "app/build.gradle.kts",
+    "app/src/main/AndroidManifest.xml",
+    "app/src/main/java/io/qbase/freetube/MainActivity.kt",
+    "app/src/main/java/io/qbase/freetube/core/model/Browse.kt",
+    "app/src/main/java/io/qbase/freetube/data/extractor/YoutubeLinks.kt",
+    "app/src/main/java/io/qbase/freetube/download/DownloadSelection.kt",
+    "app/src/main/java/io/qbase/freetube/player/Autoplay.kt",
+    "app/src/main/java/io/qbase/freetube/player/PlaybackErrors.kt",
+    "app/src/main/java/io/qbase/freetube/player/PlaybackService.kt",
+    "app/src/main/java/io/qbase/freetube/player/PlayerConnection.kt",
+    "app/src/main/java/io/qbase/freetube/player/ResolvingMediaSource.kt",
+    "app/src/main/java/io/qbase/freetube/player/SleepTimer.kt",
+    "app/src/main/java/io/qbase/freetube/ui/components/ListItems.kt",
+    "app/src/main/java/io/qbase/freetube/ui/download/DownloadSheet.kt",
+    "app/src/main/java/io/qbase/freetube/ui/navigation/FreeTubeNavHost.kt",
+    "app/src/main/java/io/qbase/freetube/ui/player/Pip.kt",
+    "app/src/main/java/io/qbase/freetube/ui/player/PlayerObservation.kt",
+    "app/src/main/java/io/qbase/freetube/ui/player/VideoPlayer.kt",
+    "app/src/main/java/io/qbase/freetube/ui/screen/home/HomeScreen.kt",
+    "app/src/main/java/io/qbase/freetube/ui/screen/library/LibraryScreen.kt",
+    "app/src/main/java/io/qbase/freetube/ui/screen/settings/LicensesScreen.kt",
+    "app/src/main/java/io/qbase/freetube/ui/screen/settings/SettingsScreen.kt",
+    "app/src/main/java/io/qbase/freetube/ui/screen/settings/SettingsViewModel.kt",
+    "app/src/main/java/io/qbase/freetube/ui/screen/video/VideoDetailScreen.kt",
+    "app/src/main/java/io/qbase/freetube/ui/screen/video/VideoDetailViewModel.kt",
+    "app/src/main/keepRules/rules.keep",
+    "app/src/main/res/drawable/ic_bedtime.xml",
+    "app/src/main/res/drawable/ic_settings.xml",
+    "app/src/main/res/values/strings.xml",
+    "app/src/test/java/io/qbase/freetube/data/extractor/YoutubeLinksTest.kt",
+    "app/src/test/java/io/qbase/freetube/download/DownloadSelectionTest.kt",
+    "app/src/test/java/io/qbase/freetube/player/AutoplayTest.kt",
+    "app/src/test/java/io/qbase/freetube/player/PlaybackErrorsTest.kt",
+    "docs/DESIGN.md"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 228,
+    "cache_creation_tokens": 230820,
+    "cache_read_tokens": 20382045,
+    "output_tokens": 87407,
+    "api_call_count": 114
+  },
+  "redaction": {
+    "replacements": 237,
+    "layers": {
+      "betterleaks": 3,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 218,
+      "key_context": 19,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
