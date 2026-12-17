@@ -1,0 +1,577 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 3,
+    "identityHash": "54b61d3a235092f8c668aadb4adff451",
+    "entities": [
+      {
+        "tableName": "search_history",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`query` TEXT NOT NULL, `last_used_at` INTEGER NOT NULL, PRIMARY KEY(`query`))",
+        "fields": [
+          {
+            "fieldPath": "query",
+            "columnName": "query",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastUsedAt",
+            "columnName": "last_used_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "query"
+          ]
+        }
+      },
+      {
+        "tableName": "downloads",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `video_id` TEXT NOT NULL, `title` TEXT NOT NULL, `channel` TEXT NOT NULL, `thumbnail_url` TEXT, `duration_ms` INTEGER, `kind` TEXT NOT NULL, `spec_json` TEXT NOT NULL, `status` TEXT NOT NULL, `video_bytes_done` INTEGER NOT NULL, `video_bytes_total` INTEGER, `audio_bytes_done` INTEGER NOT NULL, `audio_bytes_total` INTEGER, `process_progress` REAL NOT NULL, `output_uri` TEXT, `output_name` TEXT, `output_size` INTEGER, `error_kind` TEXT, `error_message` TEXT, `retry_count` INTEGER NOT NULL DEFAULT 0, `created_at` INTEGER NOT NULL, `updated_at` INTEGER NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "videoId",
+            "columnName": "video_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "title",
+            "columnName": "title",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "channel",
+            "columnName": "channel",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "thumbnailUrl",
+            "columnName": "thumbnail_url",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "durationMs",
+            "columnName": "duration_ms",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "kind",
+            "columnName": "kind",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "specJson",
+            "columnName": "spec_json",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "status",
+            "columnName": "status",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "videoBytesDone",
+            "columnName": "video_bytes_done",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "videoBytesTotal",
+            "columnName": "video_bytes_total",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "audioBytesDone",
+            "columnName": "audio_bytes_done",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "audioBytesTotal",
+            "columnName": "audio_bytes_total",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "processProgress",
+            "columnName": "process_progress",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "outputUri",
+            "columnName": "output_uri",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "outputName",
+            "columnName": "output_name",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "outputSize",
+            "columnName": "output_size",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "errorKind",
+            "columnName": "error_kind",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "errorMessage",
+            "columnName": "error_message",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "retryCount",
+            "columnName": "retry_count",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "createdAt",
+            "columnName": "created_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAt",
+            "columnName": "updated_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_downloads_status",
+            "unique": false,
+            "columnNames": [
+              "status"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_downloads_status` ON `${TABLE_NAME}` (`status`)"
+          }
+        ]
+      },
+      {
+        "tableName": "subscriptions",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`url` TEXT NOT NULL, `name` TEXT NOT NULL, `avatar_url` TEXT, `subscribed_at` INTEGER NOT NULL, `refreshed_at` INTEGER, PRIMARY KEY(`url`))",
+        "fields": [
+          {
+            "fieldPath": "url",
+            "columnName": "url",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "name",
+            "columnName": "name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "avatarUrl",
+            "columnName": "avatar_url",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "subscribedAt",
+            "columnName": "subscribed_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "refreshedAt",
+            "columnName": "refreshed_at",
+            "affinity": "INTEGER"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "url"
+          ]
+        }
+      },
+      {
+        "tableName": "feed_videos",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `subscription_url` TEXT NOT NULL, `fetched_at` INTEGER NOT NULL, `v_video_id` TEXT NOT NULL, `v_title` TEXT NOT NULL, `v_channel_name` TEXT NOT NULL, `v_channel_url` TEXT, `v_thumbnail_url` TEXT, `v_duration_sec` INTEGER, `v_view_count` INTEGER, `v_uploaded_at` INTEGER, `v_is_live` INTEGER NOT NULL, `v_is_short` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "subscriptionUrl",
+            "columnName": "subscription_url",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "fetchedAt",
+            "columnName": "fetched_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "video.videoId",
+            "columnName": "v_video_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "video.title",
+            "columnName": "v_title",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "video.channelName",
+            "columnName": "v_channel_name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "video.channelUrl",
+            "columnName": "v_channel_url",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "video.thumbnailUrl",
+            "columnName": "v_thumbnail_url",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "video.durationSec",
+            "columnName": "v_duration_sec",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "video.viewCount",
+            "columnName": "v_view_count",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "video.uploadedAt",
+            "columnName": "v_uploaded_at",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "video.isLive",
+            "columnName": "v_is_live",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "video.isShort",
+            "columnName": "v_is_short",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_feed_videos_subscription_url",
+            "unique": false,
+            "columnNames": [
+              "subscription_url"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_feed_videos_subscription_url` ON `${TABLE_NAME}` (`subscription_url`)"
+          },
+          {
+            "name": "index_feed_videos_v_uploaded_at",
+            "unique": false,
+            "columnNames": [
+              "v_uploaded_at"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_feed_videos_v_uploaded_at` ON `${TABLE_NAME}` (`v_uploaded_at`)"
+          }
+        ]
+      },
+      {
+        "tableName": "watch_history",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `position_ms` INTEGER NOT NULL, `watched_at` INTEGER NOT NULL, `v_video_id` TEXT NOT NULL, `v_title` TEXT NOT NULL, `v_channel_name` TEXT NOT NULL, `v_channel_url` TEXT, `v_thumbnail_url` TEXT, `v_duration_sec` INTEGER, `v_view_count` INTEGER, `v_uploaded_at` INTEGER, `v_is_live` INTEGER NOT NULL, `v_is_short` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "positionMs",
+            "columnName": "position_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "watchedAt",
+            "columnName": "watched_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "video.videoId",
+            "columnName": "v_video_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "video.title",
+            "columnName": "v_title",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "video.channelName",
+            "columnName": "v_channel_name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "video.channelUrl",
+            "columnName": "v_channel_url",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "video.thumbnailUrl",
+            "columnName": "v_thumbnail_url",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "video.durationSec",
+            "columnName": "v_duration_sec",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "video.viewCount",
+            "columnName": "v_view_count",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "video.uploadedAt",
+            "columnName": "v_uploaded_at",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "video.isLive",
+            "columnName": "v_is_live",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "video.isShort",
+            "columnName": "v_is_short",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_watch_history_watched_at",
+            "unique": false,
+            "columnNames": [
+              "watched_at"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_watch_history_watched_at` ON `${TABLE_NAME}` (`watched_at`)"
+          }
+        ]
+      },
+      {
+        "tableName": "local_playlists",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `created_at` INTEGER NOT NULL, `updated_at` INTEGER NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "name",
+            "columnName": "name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAt",
+            "columnName": "created_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAt",
+            "columnName": "updated_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        }
+      },
+      {
+        "tableName": "local_playlist_items",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `playlist_id` INTEGER NOT NULL, `position` INTEGER NOT NULL, `added_at` INTEGER NOT NULL, `v_video_id` TEXT NOT NULL, `v_title` TEXT NOT NULL, `v_channel_name` TEXT NOT NULL, `v_channel_url` TEXT, `v_thumbnail_url` TEXT, `v_duration_sec` INTEGER, `v_view_count` INTEGER, `v_uploaded_at` INTEGER, `v_is_live` INTEGER NOT NULL, `v_is_short` INTEGER NOT NULL, FOREIGN KEY(`playlist_id`) REFERENCES `local_playlists`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "playlistId",
+            "columnName": "playlist_id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "position",
+            "columnName": "position",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "addedAt",
+            "columnName": "added_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "video.videoId",
+            "columnName": "v_video_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "video.title",
+            "columnName": "v_title",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "video.channelName",
+            "columnName": "v_channel_name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "video.channelUrl",
+            "columnName": "v_channel_url",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "video.thumbnailUrl",
+            "columnName": "v_thumbnail_url",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "video.durationSec",
+            "columnName": "v_duration_sec",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "video.viewCount",
+            "columnName": "v_view_count",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "video.uploadedAt",
+            "columnName": "v_uploaded_at",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "video.isLive",
+            "columnName": "v_is_live",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "video.isShort",
+            "columnName": "v_is_short",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_local_playlist_items_playlist_id_v_video_id",
+            "unique": true,
+            "columnNames": [
+              "playlist_id",
+              "v_video_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_local_playlist_items_playlist_id_v_video_id` ON `${TABLE_NAME}` (`playlist_id`, `v_video_id`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "local_playlists",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "playlist_id"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          }
+        ]
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '54b61d3a235092f8c668aadb4adff451')"
+    ]
+  }
+}

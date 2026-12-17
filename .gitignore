@@ -13,3 +13,10 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+# ffmpeg build tree (sources and intermediates); the outputs go to app/src/main/jniLibs
+/tools/ffmpeg/build
+keystore.properties
+*.jks
+*.keystore
+*.p12

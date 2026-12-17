@@ -1,0 +1,410 @@
+package io.qbase.freetube.player
+
+import android.app.PendingIntent
+import android.content.Intent
+import android.os.Bundle
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.Timeline
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.HttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.util.EventLogger
+import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionError
+import androidx.media3.session.SessionResult
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+import dagger.hilt.android.AndroidEntryPoint
+import io.qbase.freetube.MainActivity
+import io.qbase.freetube.core.logging.appLog
+import io.qbase.freetube.core.logging.redactStreamUrls
+import io.qbase.freetube.core.model.Outcome
+import io.qbase.freetube.data.prefs.BackgroundMode
+import io.qbase.freetube.data.prefs.Settings
+import io.qbase.freetube.data.prefs.SettingsRepository
+import io.qbase.freetube.data.extractor.YoutubeLinks
+import io.qbase.freetube.data.repository.HistoryRepository
+import io.qbase.freetube.data.repository.VideoRepository
+import io.qbase.freetube.data.sponsorblock.SponsorBlockRepository
+import io.qbase.freetube.download.storage.DownloadFolder
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+/**
+ * Owns the one ExoPlayer of the app (DESIGN.md §7). The UI never holds the player: it connects
+ * through a MediaController ([PlayerConnection]), so playback survives the screen turning off and the
+ * app going to the background. Media3 runs this as a `mediaPlayback` foreground service while playing.
+ */
+@UnstableApi
+@AndroidEntryPoint
+class PlaybackService : MediaSessionService() {
+
+    @Inject lateinit var resolver: PlaybackResolver
+    @Inject lateinit var settingsRepository: SettingsRepository
+    @Inject lateinit var mediaSourceFactory: MediaSource.Factory
+    @Inject lateinit var downloadFolder: DownloadFolder
+    @Inject lateinit var history: HistoryRepository
+    @Inject lateinit var videos: VideoRepository
+    @Inject lateinit var sponsorBlock: SponsorBlockRepository
+
+    private val scope = MainScope()
+    private var session: MediaSession? = null
+    private lateinit var player: ExoPlayer
+    private var settings = Settings()
+
+    /** Re-resolving after HTTP 403s, without looping on an item whose fresh URLs fail too. */
+    private val forbiddenRetries = ForbiddenRetries()
+
+    /** The current item as of the last transition, to mark it watched when playback moves on by itself. */
+    private var historyItem: MediaItem? = null
+
+    private var sleepTimer: SleepTimer = SleepTimer.Off
+    private var sleepJob: Job? = null
+    private var autoplayJob: Job? = null
+    private lateinit var skipper: SegmentSkipper
+    private var eventLogger: EventLogger? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        val renderers = DefaultRenderersFactory(this)
+            .setEnableDecoderFallback(true)
+            // Skips decoders that failed while decoding, see onPlayerError.
+            .setMediaCodecSelector(FailedDecoders.selector)
+        player = ExoPlayer.Builder(this, renderers)
+            .setMediaSourceFactory(mediaSourceFactory)
+            .setAudioAttributes(
+                AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
+                /* handleAudioFocus = */ true,
+            )
+            .setHandleAudioBecomingNoisy(true)
+            // Partial wake lock + Wi-Fi lock while playing, so playback continues with the screen off.
+            .setWakeMode(C.WAKE_MODE_NETWORK)
+            .build()
+        player.addListener(playerListener)
+
+        session = MediaSession.Builder(this, player)
+            .setCallback(sessionCallback)
+            .setSessionActivity(
+                PendingIntent.getActivity(
+                    this,
+                    0,
+                    Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                ),
+            )
+            .build()
+
+        skipper = SegmentSkipper(player, scope, sponsorBlock, onChanged = ::publishExtras)
+        scope.launch {
+            settingsRepository.settings.collect {
+                settings = it
+                skipper.onSettings(it)
+                applyLogging(it.loggingEnabled)
+            }
+        }
+        // Watch history: the position is saved every few seconds while playing, and on pause.
+        scope.launch {
+            while (true) {
+                delay(HISTORY_SAVE_INTERVAL_MS)
+                if (player.isPlaying) saveHistory()
+            }
+        }
+        ProcessLifecycleOwner.get().lifecycle.addObserver(appVisibility)
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (!settings.keepPlayingOnTaskRemoved || !player.playWhenReady || player.mediaItemCount == 0) {
+            pauseAllPlayersAndStopSelf()
+        }
+    }
+
+    override fun onDestroy() {
+        ProcessLifecycleOwner.get().lifecycle.removeObserver(appVisibility)
+        skipper.release()
+        scope.cancel()
+        session?.run {
+            player.release()
+            release()
+        }
+        session = null
+        super.onDestroy()
+    }
+
+    private val sessionCallback = object : MediaSession.Callback {
+        override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
+            val builder = MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+            // Only the app itself sets the sleep timer.
+            if (controller.packageName == packageName) {
+                builder.setAvailableSessionCommands(
+                    MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
+                        .add(SleepTimer.COMMAND)
+                        .add(SegmentExtras.UNDO_SKIP)
+                        .build(),
+                )
+            }
+            return builder.build()
+        }
+
+        override fun onCustomCommand(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            customCommand: SessionCommand,
+            args: Bundle,
+        ): ListenableFuture<SessionResult> {
+            if (customCommand.customAction == SegmentExtras.ACTION_UNDO_SKIP) {
+                skipper.undoLastSkip()
+                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+            }
+            if (customCommand.customAction != SleepTimer.ACTION) {
+                return Futures.immediateFuture(SessionResult(SessionError.ERROR_NOT_SUPPORTED))
+            }
+            val minutes = args.getInt(SleepTimer.ARG_MINUTES)
+            setSleepTimer(
+                when {
+                    minutes == SleepTimer.END_OF_VIDEO -> SleepTimer.EndOfVideo
+                    minutes > 0 -> SleepTimer.At(System.currentTimeMillis() + minutes * 60_000L)
+                    else -> SleepTimer.Off
+                },
+            )
+            return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+        }
+
+        /**
+         * Controllers send items with only a media id (the video id) and metadata. Each gets a placeholder URI;
+         * [ResolvingMediaSource] fetches its streams when the player prepares it (DESIGN.md §7.4), so adding a
+         * whole playlist costs no requests.
+         *
+         * Answered synchronously on purpose: the session applies the next commands of the controller (a seek
+         * to the added item, play) only in order if this future is already complete.
+         */
+        override fun onAddMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: MutableList<MediaItem>,
+        ): ListenableFuture<MutableList<MediaItem>> = try {
+            Futures.immediateFuture(mediaItems.map(::playableItem).toMutableList())
+        } catch (e: IllegalArgumentException) {
+            Futures.immediateFailedFuture(e)
+        } catch (e: SecurityException) {
+            Futures.immediateFailedFuture(e)
+        }
+    }
+
+    private val playerListener = object : Player.Listener {
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            forbiddenRetries.clear()
+            skipper.reload()
+            // Queued items are resolved only now, so their plan isn't known yet: reset quality for every item.
+            applyDefaultQuality()
+            val previous = historyItem
+            historyItem = mediaItem
+            if (previous != null && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+                // It played to the end: save it as watched, so it starts over next time.
+                MediaItems.toVideo(previous).durationSec?.let { saveHistory(previous, it * 1000) }
+            }
+        }
+
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (isPlaying) player.currentMediaItem?.let { forbiddenRetries.onPlaying(it.mediaId) }
+            saveHistory()
+        }
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            // "End of video" paused the player: the timer is done.
+            if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) setSleepTimer(SleepTimer.Off)
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_ENDED) {
+                if (sleepTimer == SleepTimer.EndOfVideo) setSleepTimer(SleepTimer.Off) else autoplayRelated()
+            }
+        }
+
+        /**
+         * Videos added after the queue played to its end ("Add to queue", "Play next") start playing. This lives
+         * here rather than in the controller: the controller's follow-up seek isn't applied in order with the add.
+         */
+        override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+            if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED &&
+                player.playbackState == Player.STATE_ENDED &&
+                player.hasNextMediaItem()
+            ) {
+                player.seekToNextMediaItem()
+                player.play()
+            }
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            val item = player.currentMediaItem ?: return
+            val status = error.httpStatus()
+            appLog.warning(
+                redactStreamUrls(
+                    "Playback error on ${item.mediaId}: ${error.errorCodeName}" +
+                        (status?.let { " (HTTP $it)" } ?: "") + ": ${error.cause ?: error.message}",
+                ),
+            )
+            val failedDecoder = error.failedDecoderName()
+            when {
+                // The decoder started but can't decode this stream: go on with the next decoder, at the same position.
+                failedDecoder != null && FailedDecoders.add(failedDecoder) -> {
+                    appLog.warning("Decoder $failedDecoder failed on ${item.mediaId}: trying the next decoder")
+                    player.prepare()
+                }
+                status in EXPIRED_URL_STATUSES && forbiddenRetries.onForbidden(item.mediaId) -> {
+                    appLog.info("HTTP $status on ${item.mediaId}: resolving its streams again")
+                    refreshExpiredItem(item)
+                }
+                // A queued video that can't be played (removed, private, …): go on with the queue.
+                error.isResolveFailure() && player.hasNextMediaItem() -> {
+                    appLog.info("Skipping ${item.mediaId}: it can't be resolved")
+                    player.seekToNextMediaItem()
+                    player.prepare()
+                }
+            }
+        }
+    }
+
+    /** Media3's `EventLogger` logs player events only while in-app logging is on (DESIGN.md §15.2): it is verbose. */
+    private fun applyLogging(enabled: Boolean) {
+        val current = eventLogger
+        if (enabled && current == null) {
+            eventLogger = EventLogger().also(player::addAnalyticsListener)
+        } else if (!enabled && current != null) {
+            player.removeAnalyticsListener(current)
+            eventLogger = null
+        }
+    }
+
+    /** Sets the timer and tells controllers through the session extras. */
+    private fun setSleepTimer(timer: SleepTimer) {
+        sleepTimer = timer
+        sleepJob?.cancel()
+        sleepJob = null
+        player.pauseAtEndOfMediaItems = timer == SleepTimer.EndOfVideo
+        if (timer is SleepTimer.At) {
+            sleepJob = scope.launch {
+                delay(timer.endsAtEpochMs - System.currentTimeMillis())
+                player.pause()
+                setSleepTimer(SleepTimer.Off)
+            }
+        }
+        publishExtras()
+    }
+
+    /** Sleep timer and SponsorBlock state for controllers. */
+    private fun publishExtras() {
+        val extras = sleepTimer.toExtras()
+        SegmentExtras.put(extras, skipper.mediaId, skipper.segments, skipper.lastSkip)
+        session?.setSessionExtras(extras)
+    }
+
+    /**
+     * The queue played to its end: with "Autoplay related videos" on, append the first related video; the
+     * timeline listener then plays it. Runs here so it also works with the screen off.
+     */
+    private fun autoplayRelated() {
+        if (!settings.autoplayRelated || autoplayJob?.isActive == true) return
+        val current = player.currentMediaItem ?: return
+        // A downloaded file plays offline: don't reach for the network.
+        if (!MediaItems.isPlaceholder(current)) return
+        autoplayJob = scope.launch {
+            val detail = (videos.getVideoDetail(current.mediaId) as? Outcome.Success)?.value ?: return@launch
+            val queued = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }.toSet()
+            val next = pickAutoplayNext(detail.related, queued) ?: return@launch
+            // The user may have started something else meanwhile.
+            if (player.playbackState == Player.STATE_ENDED && player.currentMediaItem?.mediaId == current.mediaId) {
+                player.addMediaItem(playableItem(MediaItems.of(next)))
+            }
+        }
+    }
+
+    /** A controller's item made playable: a granted downloaded file, or a placeholder for [ResolvingMediaSource]. */
+    private fun playableItem(item: MediaItem): MediaItem {
+        if (item.localConfiguration != null) return item
+        // A downloaded file: play it only if it lies in a folder the user granted (controllers are untrusted).
+        item.requestMetadata.mediaUri?.let { uri ->
+            if (!downloadFolder.isInGrantedFolder(uri)) throw SecurityException("not a downloaded file: $uri")
+            return item.buildUpon().setUri(uri).build()
+        }
+        require(YoutubeLinks.parseVideoId(item.mediaId) == item.mediaId) { "not a video id: ${item.mediaId}" }
+        return item.buildUpon().setUri(MediaItems.videoUri(item.mediaId)).build()
+    }
+
+    private fun saveHistory(item: MediaItem? = player.currentMediaItem, positionMs: Long = player.currentPosition) {
+        item ?: return
+        val video = MediaItems.toVideo(item)
+        if (video.title.isBlank()) return
+        scope.launch { history.record(video, positionMs) }
+    }
+
+    /** "Auto" quality: no fixed track, ABR capped at the default height for the current network. */
+    private fun applyDefaultQuality() {
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+            .setMaxVideoSize(Int.MAX_VALUE, resolver.targetHeight(settings))
+            .build()
+    }
+
+    /**
+     * Stream URLs expire, and YouTube also refuses unexpired ones at times (DESIGN.md §7.2): resolve fresh ones
+     * and continue at the same position.
+     */
+    private fun refreshExpiredItem(item: MediaItem) {
+        val index = player.currentMediaItemIndex
+        val position = player.currentPosition
+        scope.launch {
+            val fresh = resolver.resolve(item.mediaId, forceRefresh = true) as? Outcome.Success ?: return@launch
+            if (player.currentMediaItem?.mediaId != item.mediaId) return@launch
+            player.replaceMediaItem(index, fresh.value)
+            player.seekTo(index, position)
+            player.prepare()
+            player.play()
+        }
+    }
+
+    /** Background mode (DESIGN.md §7.2): with "audio only", stop fetching video while no UI is visible. */
+    private val appVisibility = object : DefaultLifecycleObserver {
+        override fun onStart(owner: LifecycleOwner) = setVideoDisabled(false)
+
+        override fun onStop(owner: LifecycleOwner) {
+            if (settings.backgroundMode == BackgroundMode.AUDIO_ONLY) setVideoDisabled(true)
+        }
+    }
+
+    private fun setVideoDisabled(disabled: Boolean) {
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, disabled)
+            .build()
+    }
+
+    private companion object {
+        val EXPIRED_URL_STATUSES = setOf(403, 410)
+        const val HISTORY_SAVE_INTERVAL_MS = 5_000L
+
+        fun PlaybackException.isResolveFailure(): Boolean =
+            generateSequence<Throwable>(cause) { it.cause }.any { it is ResolvingMediaSource.ResolveException }
+
+        fun PlaybackException.httpStatus(): Int? =
+            generateSequence<Throwable>(cause) { it.cause }
+                .filterIsInstance<HttpDataSource.InvalidResponseCodeException>()
+                .firstOrNull()
+                ?.responseCode
+    }
+}

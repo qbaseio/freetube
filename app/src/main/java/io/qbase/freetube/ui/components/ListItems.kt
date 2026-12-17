@@ -1,0 +1,247 @@
+package io.qbase.freetube.ui.components
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import io.qbase.freetube.R
+import io.qbase.freetube.core.model.ChannelSummary
+import io.qbase.freetube.core.model.ListItem
+import io.qbase.freetube.core.model.PlaylistSummary
+import io.qbase.freetube.core.model.VideoSummary
+
+/** Navigation and library callbacks shared by every browse screen. */
+data class BrowseActions(
+    val openVideo: (videoId: String) -> Unit,
+    val openChannel: (url: String) -> Unit,
+    val openPlaylist: (url: String) -> Unit,
+    /** The ⋮ menu of a video: play next, add to queue, save to playlist. */
+    val openVideoMenu: (VideoSummary) -> Unit = {},
+    val saveToPlaylist: (VideoSummary) -> Unit = {},
+)
+
+/** Compact row for any [ListItem]. */
+@Composable
+fun ListItemRow(item: ListItem, actions: BrowseActions, modifier: Modifier = Modifier) {
+    when (item) {
+        is ListItem.Video -> VideoRow(
+            item.video,
+            onClick = { actions.openVideo(item.video.id) },
+            modifier,
+            onMenu = { actions.openVideoMenu(item.video) },
+        )
+        is ListItem.Channel -> ChannelRow(item.channel, onClick = { actions.openChannel(item.channel.url) }, modifier)
+        is ListItem.Playlist -> PlaylistRow(item.playlist, onClick = { actions.openPlaylist(item.playlist.url) }, modifier)
+    }
+}
+
+/** Full-width card with a large thumbnail, used on Home. */
+@Composable
+fun VideoCard(video: VideoSummary, onClick: () -> Unit, modifier: Modifier = Modifier, onMenu: (() -> Unit)? = null) {
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+        VideoThumbnail(
+            url = video.thumbnailUrl,
+            durationSec = video.durationSec,
+            isLive = video.isLive,
+            isShort = video.isShort,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.size(8.dp))
+        Row {
+            Column(Modifier.weight(1f)) {
+                Text(video.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(
+                    listOf(video.channelName, videoStatsLine(video)).filter { it.isNotBlank() }.joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (onMenu != null) MenuButton(onMenu)
+        }
+    }
+}
+
+/**
+ * Compact video row. [onMenu] adds a ⋮ button; [progress] (0..1) draws how far the user watched;
+ * [trailing] replaces the menu button (e.g. a remove button).
+ */
+@Composable
+fun VideoRow(
+    video: VideoSummary,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    onMenu: (() -> Unit)? = null,
+    progress: Float? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.width(168.dp)) {
+            VideoThumbnail(
+                url = video.thumbnailUrl,
+                durationSec = video.durationSec,
+                isLive = video.isLive,
+                isShort = video.isShort,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (progress != null) {
+                LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp).height(3.dp),
+                    drawStopIndicator = {},
+                )
+            }
+        }
+        Column(Modifier.weight(1f)) {
+            Text(video.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            SecondaryText(video.channelName)
+            SecondaryText(videoStatsLine(video))
+        }
+        when {
+            trailing != null -> trailing()
+            onMenu != null -> MenuButton(onMenu)
+        }
+    }
+}
+
+@Composable
+private fun MenuButton(onClick: () -> Unit) {
+    IconButton(onClick = onClick, modifier = Modifier.size(32.dp)) {
+        Icon(
+            painterResource(R.drawable.ic_more_vert),
+            contentDescription = stringResource(R.string.video_menu),
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+@Composable
+fun ChannelRow(channel: ChannelSummary, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // Same width as a video thumbnail so rows of mixed results line up.
+        Row(Modifier.width(168.dp), horizontalArrangement = Arrangement.Center) {
+            Avatar(channel.avatarUrl, Modifier.size(80.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    channel.name,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (channel.isVerified) VerifiedBadge()
+            }
+            channel.subscriberCount?.let { SecondaryText(subscriberCountText(it)) }
+            channel.videoCount?.let { SecondaryText(videoCountText(it)) }
+        }
+    }
+}
+
+@Composable
+fun PlaylistRow(playlist: PlaylistSummary, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        VideoThumbnail(
+            url = playlist.thumbnailUrl,
+            badgeOverride = playlist.videoCount?.let { videoCountText(it) },
+            modifier = Modifier.width(168.dp),
+        )
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Icon(painterResource(R.drawable.ic_playlist_play), contentDescription = null, modifier = Modifier.size(16.dp))
+                Text(playlist.name, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            playlist.uploaderName?.let { SecondaryText(it) }
+        }
+    }
+}
+
+@Composable
+fun VerifiedBadge(modifier: Modifier = Modifier) {
+    Icon(
+        painterResource(R.drawable.ic_verified),
+        contentDescription = stringResource(R.string.verified),
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier.padding(start = 4.dp).size(14.dp),
+    )
+}
+
+@Composable
+private fun SecondaryText(text: String) {
+    if (text.isBlank()) return
+    Text(
+        text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+/** Subscribe / Subscribed toggle (local subscriptions, no account). */
+@Composable
+fun SubscribeButton(subscribed: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier) {
+    if (subscribed) {
+        OutlinedButton(onClick = onToggle, modifier = modifier) {
+            Icon(painterResource(R.drawable.ic_check), contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(stringResource(R.string.action_subscribed))
+        }
+    } else {
+        Button(onClick = onToggle, modifier = modifier) { Text(stringResource(R.string.action_subscribe)) }
+    }
+}
+
+/** Gear button in a top bar, opening Settings. */
+@Composable
+fun SettingsButton(onClick: () -> Unit) {
+    IconButton(onClick = onClick) {
+        Icon(painterResource(R.drawable.ic_settings), contentDescription = stringResource(R.string.settings_title))
+    }
+}
