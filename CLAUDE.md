@@ -26,7 +26,7 @@ tools/ffmpeg/build.sh              # rebuild jniLibs/<abi>/libffmpeg.so (~1 min;
 - JDK 21 toolchain (resolved through foojay; see `gradle/gradle-daemon-jvm.properties`).
 - AGP 9.5 with **built-in Kotlin**: do not add the `org.jetbrains.kotlin.android` plugin.
 - `minSdk = targetSdk = 37`, compileSdk 37.1 (`minorApiLevel = 1`; Compose 1.13 and Coil 3.7 require it). You need an Android 17+ device or emulator (an AVD named `api37` exists on the dev machine). Don't add compat code for older APIs.
-- To test video on the emulator, start it with `-feature -HardwareDecoder`: its `c2.goldfish.*` hardware decoders need a host GPU and fail on a headless/SwiftShader emulator. Real devices aren't affected.
+- To test video on the emulator, start it with `-feature -HardwareDecoder`: its `c2.goldfish.*` hardware decoders need a host GPU and fail on a headless/SwiftShader emulator (Android Studio's default AVDs included). Without the flag the first video still plays, after one decoding failure: `PlaybackService` skips a decoder that failed while decoding (`FailedDecoders`) and moves on to the software one. Don't remove that recovery: phones have broken hardware decoders too.
 - The Gradle daemon needs `-XX:MaxMetaspaceSize=1g` (set in `gradle.properties`); with less, KSP runs out of Metaspace.
 - `ksp.incremental=false` (in `gradle.properties`): incremental KSP kept failing with "Number of loaded files in snapshots differs". Leave it off unless a KSP update fixes that.
 - Kotlin 2.5. Hilt's bundled metadata reader can't read Kotlin 2.5 classes, so `kotlin-metadata-jvm` is added to the `ksp` classpath at the Kotlin version. Bump it together with `kotlin`.

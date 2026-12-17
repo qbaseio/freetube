@@ -81,7 +81,11 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
-        player = ExoPlayer.Builder(this, DefaultRenderersFactory(this).setEnableDecoderFallback(true))
+        val renderers = DefaultRenderersFactory(this)
+            .setEnableDecoderFallback(true)
+            // Skips decoders that failed while decoding, see onPlayerError.
+            .setMediaCodecSelector(FailedDecoders.selector)
+        player = ExoPlayer.Builder(this, renderers)
             .setMediaSourceFactory(mediaSourceFactory)
             .setAudioAttributes(
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
@@ -256,7 +260,13 @@ class PlaybackService : MediaSessionService() {
                         (status?.let { " (HTTP $it)" } ?: "") + ": ${error.cause ?: error.message}",
                 ),
             )
+            val failedDecoder = error.failedDecoderName()
             when {
+                // The decoder started but can't decode this stream: go on with the next decoder, at the same position.
+                failedDecoder != null && FailedDecoders.add(failedDecoder) -> {
+                    appLog.warning("Decoder $failedDecoder failed on ${item.mediaId}: trying the next decoder")
+                    player.prepare()
+                }
                 status in EXPIRED_URL_STATUSES && forbiddenRetries.onForbidden(item.mediaId) -> {
                     appLog.info("HTTP $status on ${item.mediaId}: resolving its streams again")
                     refreshExpiredItem(item)
