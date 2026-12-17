@@ -4,6 +4,12 @@ import android.content.ClipData
 import android.content.Intent
 import androidx.annotation.StringRes
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.foundation.background
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,7 +36,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -43,6 +48,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -57,10 +63,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.qbase.freetube.R
 import io.qbase.freetube.core.logging.LogEntry
 import io.qbase.freetube.core.logging.LogLevel
-import io.qbase.freetube.core.logging.formatLogEntry
-import io.qbase.freetube.core.logging.redactStreamUrls
 import io.qbase.freetube.ui.components.MessageState
-import kotlinx.coroutines.launch
 
 /** The Logging tab (DESIGN.md §15.3), shown while Settings → Diagnostics → Record app logs is on. */
 @Composable
@@ -71,6 +74,9 @@ fun LogsScreen(viewModel: LogsViewModel = hiltViewModel()) {
     val snackbar = remember { SnackbarHostState() }
     val chooserTitle = stringResource(R.string.logs_share_chooser)
     val shareFailed = stringResource(R.string.logs_share_failed)
+    val copyTooLarge = stringResource(R.string.logs_copy_too_large)
+    val clipboard = LocalClipboard.current
+    BackHandler(enabled = state.selecting, onBack = viewModel::endSelection)
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
@@ -82,6 +88,9 @@ fun LogsScreen(viewModel: LogsViewModel = hiltViewModel()) {
                     context.startActivity(Intent.createChooser(send, chooserTitle))
                 }
                 LogsEvent.ShareFailed -> snackbar.showSnackbar(shareFailed)
+                // Android shows its own confirmation for a copy.
+                is LogsEvent.Copy -> clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("FreeTube logs", event.text)))
+                LogsEvent.CopyTooLarge -> snackbar.showSnackbar(copyTooLarge)
             }
         }
     }
@@ -93,8 +102,24 @@ fun LogsScreen(viewModel: LogsViewModel = hiltViewModel()) {
         onMinLevel = viewModel::setMinLevel,
         onShare = viewModel::share,
         onClear = viewModel::clear,
+        selectionActions = SelectionActions(
+            start = viewModel::startSelection,
+            toggle = viewModel::toggleSelected,
+            selectAll = viewModel::selectAll,
+            copy = viewModel::copySelection,
+            end = viewModel::endSelection,
+        ),
     )
 }
+
+/** Selecting lines to copy or share them (DESIGN.md §15.3). */
+private class SelectionActions(
+    val start: (Long?) -> Unit,
+    val toggle: (Long) -> Unit,
+    val selectAll: () -> Unit,
+    val copy: () -> Unit,
+    val end: () -> Unit,
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -106,10 +131,18 @@ private fun LogsContent(
     onMinLevel: (LogLevel) -> Unit,
     onShare: () -> Unit,
     onClear: () -> Unit,
+    selectionActions: SelectionActions,
 ) {
+    // A focused search field would take the first Back for itself, before Back ends the selection.
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(state.selecting) { if (state.selecting) focusManager.clearFocus() }
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
+            if (state.selecting) {
+                SelectionBar(state.selectedEntries.size, state.entries.isNotEmpty(), onShare, selectionActions)
+                return@Scaffold
+            }
             TopAppBar(
                 title = {
                     Column {
@@ -122,6 +155,9 @@ private fun LogsContent(
                     }
                 },
                 actions = {
+                    IconButton(onClick = { selectionActions.start(null) }, enabled = state.entries.isNotEmpty()) {
+                        Icon(painterResource(R.drawable.ic_checklist), contentDescription = stringResource(R.string.logs_select))
+                    }
                     LevelMenu(state.minLevel, onMinLevel)
                     IconButton(onClick = onShare, enabled = state.entries.isNotEmpty()) {
                         Icon(painterResource(R.drawable.ic_share), contentDescription = stringResource(R.string.logs_share))
@@ -150,12 +186,48 @@ private fun LogsContent(
                 },
             )
             when {
-                state.entries.isNotEmpty() -> LogList(state.entries, Modifier.fillMaxSize())
+                state.entries.isNotEmpty() -> LogList(
+                    entries = state.entries,
+                    selection = state.selection,
+                    onLongPress = { id -> if (state.selecting) selectionActions.toggle(id) else selectionActions.start(id) },
+                    onTap = { id -> if (state.selecting) selectionActions.toggle(id) },
+                    modifier = Modifier.fillMaxSize(),
+                )
                 state.total == 0 -> MessageState(stringResource(R.string.logs_empty))
                 else -> MessageState(stringResource(R.string.logs_no_match))
             }
         }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SelectionBar(count: Int, hasLines: Boolean, onShare: () -> Unit, actions: SelectionActions) {
+    TopAppBar(
+        navigationIcon = {
+            IconButton(onClick = actions.end) {
+                Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.logs_end_selection))
+            }
+        },
+        title = {
+            Text(
+                if (count == 0) stringResource(R.string.logs_select_hint)
+                else pluralStringResource(R.plurals.logs_selected, count, count),
+            )
+        },
+        actions = {
+            IconButton(onClick = actions.selectAll, enabled = hasLines) {
+                Icon(painterResource(R.drawable.ic_select_all), contentDescription = stringResource(R.string.logs_select_all))
+            }
+            IconButton(onClick = actions.copy, enabled = count > 0) {
+                Icon(painterResource(R.drawable.ic_content_copy), contentDescription = stringResource(R.string.logs_copy))
+            }
+            IconButton(onClick = onShare, enabled = count > 0) {
+                Icon(painterResource(R.drawable.ic_share), contentDescription = stringResource(R.string.logs_share))
+            }
+        },
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+    )
 }
 
 @Composable
@@ -184,13 +256,19 @@ private fun LevelMenu(selected: LogLevel, onSelect: (LogLevel) -> Unit) {
 
 /**
  * Newest line at the bottom. The list follows new lines until the user scrolls up, and follows again once they
- * are back at the bottom or tap "Jump to latest".
+ * are back at the bottom or tap "Jump to latest". While lines are being selected ([selection] not null) it holds
+ * still, so the lines don't move under the user's finger.
  */
 @Composable
-private fun LogList(entries: List<LogEntry>, modifier: Modifier = Modifier) {
+private fun LogList(
+    entries: List<LogEntry>,
+    selection: Set<Long>?,
+    onLongPress: (Long) -> Unit,
+    onTap: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val listState = rememberLazyListState()
-    val scope = rememberCoroutineScope()
-    val clipboard = LocalClipboard.current
+    val selecting = selection != null
     var follow by rememberSaveable { mutableStateOf(true) }
     // Only the user's own scrolling goes through nested scroll; the list's own jumps to the end don't.
     val userScroll = remember {
@@ -204,21 +282,21 @@ private fun LogList(entries: List<LogEntry>, modifier: Modifier = Modifier) {
     LaunchedEffect(listState) {
         snapshotFlow { listState.canScrollForward }.collect { canScrollForward -> if (!canScrollForward) follow = true }
     }
-    LaunchedEffect(entries.lastOrNull()?.id, follow) {
-        if (follow && entries.isNotEmpty()) listState.scrollToItem(entries.lastIndex)
+    LaunchedEffect(entries.lastOrNull()?.id, follow, selecting) {
+        if (follow && !selecting && entries.isNotEmpty()) listState.scrollToItem(entries.lastIndex)
     }
     Box(modifier) {
         LazyColumn(Modifier.fillMaxSize().nestedScroll(userScroll), state = listState) {
             items(entries, key = { it.id }) { entry ->
-                LogRow(entry, onCopy = {
-                    scope.launch {
-                        val text = redactStreamUrls(formatLogEntry(entry))
-                        clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("FreeTube log", text)))
-                    }
-                })
+                LogRow(
+                    entry = entry,
+                    selected = selection?.contains(entry.id) == true,
+                    onTap = { onTap(entry.id) },
+                    onLongPress = { onLongPress(entry.id) },
+                )
             }
         }
-        if (!follow) {
+        if (!follow && !selecting) {
             SmallFloatingActionButton(
                 onClick = { follow = true },
                 modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
@@ -230,7 +308,7 @@ private fun LogList(entries: List<LogEntry>, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun LogRow(entry: LogEntry, onCopy: () -> Unit) {
+private fun LogRow(entry: LogEntry, selected: Boolean, onTap: () -> Unit, onLongPress: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val color = when (entry.level) {
         LogLevel.ERROR, LogLevel.ASSERT -> colors.error
@@ -248,7 +326,9 @@ private fun LogRow(entry: LogEntry, onCopy: () -> Unit) {
         style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
         modifier = Modifier
             .fillMaxWidth()
-            .combinedClickable(onClick = {}, onLongClick = onCopy)
+            .background(if (selected) colors.secondaryContainer else Color.Transparent)
+            .combinedClickable(onClick = onTap, onLongClick = onLongPress)
+            .semantics { this.selected = selected }
             .padding(horizontal = 12.dp, vertical = 2.dp),
     )
 }

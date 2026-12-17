@@ -76,3 +76,12 @@ fun formatLogExport(header: List<String>, entries: List<LogEntry>): String = bui
     appendLine()
     entries.forEach { appendLine(redactStreamUrls(formatLogEntry(it))) }
 }
+
+/**
+ * Most characters a copy may hold. Clip data crosses Binder, whose transaction limit is about 1 MB; at two bytes
+ * a character this keeps well below it. Larger selections go through Share instead.
+ */
+const val MAX_COPY_CHARS = 200_000
+
+/** The text copied for [entries]: one line each, in logcat's format, with stream URLs redacted. */
+fun formatLogCopy(entries: List<LogEntry>): String = entries.joinToString("\n") { redactStreamUrls(formatLogEntry(it)) }

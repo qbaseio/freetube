@@ -107,4 +107,16 @@ class LogLinesTest {
         val e = parseLogcatLine("12-16 11:49:03.123  1234  1260 I FreeTube: hello")!!
         assertEquals(e, parseLogcatLine(formatLogEntry(e)))
     }
+
+    @Test
+    fun copiesLinesRedactedWithoutTrailingNewline() {
+        val a = entry(LogLevel.INFO, "FreeTube", "Resolved abc")
+        val b = entry(LogLevel.ERROR, "OkHttp", "403 https://r1.googlevideo.com/videoplayback?ip=9.9.9.9")
+        assertEquals(
+            "12-16 00:00:00.000     1     1 I FreeTube: Resolved abc\n" +
+                "12-16 00:00:00.000     1     1 E OkHttp: 403 https://r1.googlevideo.com/…",
+            formatLogCopy(listOf(a, b)),
+        )
+        assertEquals("", formatLogCopy(emptyList()))
+    }
 }

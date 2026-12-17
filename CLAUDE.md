@@ -69,10 +69,10 @@ Kotlin, coroutines/Flow · Jetpack Compose + Material 3 · Navigation Compose ·
 - In-app logs (DESIGN.md §15):
   - `LogCollector` reads the app's own logcat through the `LogSource` seam, only while `debug.loggingEnabled` is on. Lines stay in memory (5,000) and nothing goes to disk except a user-initiated export.
   - Don't add `READ_LOGS`: the app's own lines need no permission.
-  - Never log stream URLs from app code, and keep `redactLog()` on exports.
+  - Never log stream URLs from app code, and keep `redactStreamUrls()` on exports and copies.
   - The Logging tab is shown only while the setting is on.
   - `PlaybackService` attaches Media3's `EventLogger` only while logging is on.
-  - `parseLogcatLine`, `filterLogs` and `redactLog` are pure and unit-tested.
+  - `parseLogcatLine`, `filterLogs`, `redactStreamUrls` and `formatLogCopy` are pure and unit-tested.
 
 ## Conventions
 

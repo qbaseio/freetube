@@ -299,6 +299,16 @@
     <string name="logs_share_failed">Couldn\'t save the log file</string>
     <string name="logs_clear">Clear logs</string>
     <string name="logs_jump_latest">Jump to latest</string>
+    <string name="logs_select">Select lines</string>
+    <string name="logs_select_all">Select all</string>
+    <string name="logs_copy">Copy</string>
+    <string name="logs_end_selection">Stop selecting</string>
+    <string name="logs_select_hint">Tap lines to select them</string>
+    <string name="logs_copy_too_large">Too many lines to copy. Share them instead.</string>
+    <plurals name="logs_selected">
+        <item quantity="one">%1$d selected</item>
+        <item quantity="other">%1$d selected</item>
+    </plurals>
     <string name="logs_empty">No log lines yet</string>
     <string name="logs_no_match">No lines match the filter</string>
     <plurals name="logs_count">

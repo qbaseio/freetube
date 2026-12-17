@@ -494,7 +494,7 @@ No storage permission goes in the manifest: access to the download folder is gra
 
 ## 11. Testing strategy
 
-- **Unit**: ffmpeg command builders (pure functions: spec → args), ffmpeg progress parser, stream-selection logic (spec + `StreamSet` → chosen streams), domain mappers (use NewPipe fixtures), and the download state machine. Since M8 also the logcat line parser, the log filter, log redaction and `LogCollector` (ring buffer, batching, stop) with a fake `LogSource`.
+- **Unit**: ffmpeg command builders (pure functions: spec → args), ffmpeg progress parser, stream-selection logic (spec + `StreamSet` → chosen streams), domain mappers (use NewPipe fixtures), and the download state machine. Since M8 also the logcat line parser, the log filter, log redaction, the copy text and `LogCollector` (ring buffer, batching, stop) with a fake `LogSource`.
 - **Integration (Robolectric/instrumented)**: Room DAOs, `ChunkedHttpDownloader` against `MockWebServer` (ranges, 403 → refresh, resume), and `FfmpegRunner` on device with small fixture files in `androidTest/assets`.
 - **Manual playback checklist**: screen off for 10+ min, Doze (`adb shell dumpsys deviceidle force-idle`), swipe from recents, Bluetooth controls, headphone unplug, incoming call (audio focus), and switching between offline and online items in the queue. Since M6 also: PiP entry and its play/pause action, a sleep timer firing with the screen off, auto-play at the end of the queue, and opening shared links, all on a release build. Since M8: turning logging on and off (tab shown and hidden, logcat process started and stopped), and sharing a log file.
 - **Extractor smoke test** (CI nightly, network): resolve a few known video ids. A failure here means YouTube changed something and a NewPipeExtractor update is needed.
@@ -602,8 +602,13 @@ In-app logs let a user, or a developer with the phone but no adb, see why playba
 - The screen is `ui/screen/logs/LogsScreen.kt` with `LogsViewModel.kt`:
   - A monospace list with the newest line at the bottom. Each line shows the time, level, tag and message, colored by level (errors and warnings stand out).
   - The list follows new lines while scrolled to the bottom. Scrolling up stops following, and a **Jump to latest** button resumes.
-  - Long-pressing a line copies it.
+- **Selecting lines to copy or share them.** Long-pressing a line, or the top bar's **Select lines** button, starts selection mode; tapping lines then adds or removes them (selected lines are highlighted). The top bar becomes "N selected" with **Select all** (every line the filter shows), **Copy** and **Share**, and ✕ or Back ends the mode.
+  - The list stops following new lines while selecting, so lines don't move under the user's finger.
+  - **Copy** puts the selected lines on the clipboard in logcat's format, one per line, with stream URLs redacted like an export (`formatLogCopy`, pure and unit-tested), then ends selection mode. Android shows its own confirmation. Selections over `MAX_COPY_CHARS` (200,000 characters, well under Binder's ~1 MB limit for clip data) aren't copied: a snackbar suggests Share instead.
+  - **Share** shares only the selected lines (§15.4).
+  - The selection lives in the ViewModel, keyed by line id. Lines that leave the buffer or the filter drop out of it.
 - The top bar has:
+  - **Select lines** (see above)
   - a **minimum level** (Verbose, Debug, Info, Warn, Error; default Debug)
   - a **search** box, matching tag or message, case-insensitive
   - **Clear**
@@ -612,7 +617,7 @@ In-app logs let a user, or a developer with the phone but no adb, see why playba
 
 ### 15.4 Sharing
 
-- **Share** writes the lines the current filter shows to `cache/logs/freetube-logs-<yyyyMMdd-HHmmss>.txt`, deleting older exports first. It sends the file with `ACTION_SEND` (`text/plain`) through `FileProvider` (`${applicationId}.fileprovider`, path `logs/` in the cache, §9), with a read grant.
+- **Share** writes the selected lines (in selection mode) or else the lines the current filter shows to `cache/logs/freetube-logs-<yyyyMMdd-HHmmss>.txt`, deleting older exports first. It sends the file with `ACTION_SEND` (`text/plain`) through `FileProvider` (`${applicationId}.fileprovider`, path `logs/` in the cache, §9), with a read grant.
   - The file starts with a header: app version, Android version and device model.
   - The logs go as a file, not `EXTRA_TEXT`, because 5,000 lines exceed the binder transaction limit.
-- **Redaction:** library messages (Media3, OkHttp) can contain stream URLs. These carry the device's IP address and must not be persisted (CLAUDE.md). `redactLog()` (pure, unit-tested) replaces the path and query of every `*.googlevideo.com` URL in an export with `…`. The screen shows lines unredacted, since they stay in memory.
+- **Redaction:** library messages (Media3, OkHttp) can contain stream URLs. These carry the device's IP address and must not be persisted (CLAUDE.md). `redactStreamUrls()` (pure, unit-tested) replaces the path and query of every `*.googlevideo.com` URL in an export or a copy with `…`. App log lines that carry a foreign exception's message go through it too. The screen shows lines unredacted, since they stay in memory.
