@@ -1,0 +1,5 @@
+find the root cause and fix issue "Playback failed". It may relate to sponsorblock?
+
+---
+
+commit this
