@@ -105,3 +105,20 @@ private fun VideoStream.isDashable() =
 
 private fun AudioStream.isDashable() =
     initRange != null && indexRange != null && (container == Container.M4A || container == Container.WEBM_AUDIO)
+
+/** A one-line summary of [this] plan for the log, without stream URLs (DESIGN.md §15.2). */
+fun PlaybackPlan.describe(): String = when (this) {
+    is PlaybackPlan.Dash -> {
+        val family = video.firstNotNullOfOrNull { codecFamily(it.codec) } ?: video.firstOrNull()?.codec
+        "DASH $family ${video.map { it.height }.distinct().joinToString("/")}p + ${audio.describe()}"
+    }
+    is PlaybackPlan.AudioOnly -> "audio only: ${audio.describe()}"
+    is PlaybackPlan.Progressive -> "progressive stream"
+    is PlaybackPlan.Hls -> "HLS manifest"
+    is PlaybackPlan.DashUrl -> "DASH manifest"
+}
+
+private fun AudioStream.describe(): String =
+    "audio itag $itag ${codec ?: container.name}" +
+        (if (bitrate >= 1000) " ${bitrate / 1000} kbps" else "") + // some old videos report no bitrate
+        (language?.let { " ($it)" } ?: "")

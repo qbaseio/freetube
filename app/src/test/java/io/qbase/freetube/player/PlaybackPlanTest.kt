@@ -192,3 +192,22 @@ class PlaybackPlanTest {
         assertNull(planPlayback(detail(), emptySet(), 1080))
     }
 }
+
+class PlaybackPlanDescribeTest {
+    @Test
+    fun describesDashWithoutUrls() {
+        val plan = PlaybackPlan.Dash(listOf(video(137, 1080), video(136, 720)), audio(140, 128_000), durationSec = 60)
+        val text = plan.describe()
+        assertEquals("DASH H264 1080/720p + audio itag 140 mp4a.40.2 128 kbps (en)", text)
+        assertTrue("http" !in text)
+    }
+
+    @Test
+    fun describesUrlPlansWithoutUrls() {
+        listOf(
+            PlaybackPlan.Progressive("https://r1.googlevideo.com/videoplayback?ip=1"),
+            PlaybackPlan.Hls("https://manifest.googlevideo.com/hls"),
+            PlaybackPlan.DashUrl("https://manifest.googlevideo.com/dash"),
+        ).forEach { assertTrue(it.describe(), "http" !in it.describe()) }
+    }
+}

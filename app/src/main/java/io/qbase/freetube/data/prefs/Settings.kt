@@ -26,6 +26,8 @@ data class Settings(
     /** SponsorBlock server, replaceable by a self-hosted mirror. */
     val sponsorBlockServer: String = SponsorBlockDefaults.SERVER,
     val theme: ThemeMode = ThemeMode.SYSTEM,
+    /** Records the app's logs and shows the Logging tab (DESIGN.md §15). */
+    val loggingEnabled: Boolean = false,
 )
 
 enum class BackgroundMode {

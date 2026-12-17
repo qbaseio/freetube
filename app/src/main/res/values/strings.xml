@@ -13,6 +13,7 @@
     <string name="nav_search">Search</string>
     <string name="nav_downloads">Downloads</string>
     <string name="nav_library">Library</string>
+    <string name="nav_logging">Logging</string>
 
     <!-- Home -->
     <string name="kiosk_live">Live</string>
@@ -207,6 +208,9 @@
     <string name="settings_section_playback">Playback</string>
     <string name="settings_section_downloads">Downloads</string>
     <string name="settings_section_about">About</string>
+    <string name="settings_section_diagnostics">Diagnostics</string>
+    <string name="settings_logging">Record app logs</string>
+    <string name="settings_logging_summary">Adds a Logging tab that shows what the app logs, to help find why something fails. Logs can include video titles and links. They stay on this device unless you share them.</string>
     <string name="settings_theme">Theme</string>
     <string name="settings_theme_system">System default</string>
     <string name="settings_theme_light">Light</string>
@@ -279,4 +283,36 @@
     <string name="link_not_supported">FreeTube can\'t open this link</string>
     <string name="pip_play">Play</string>
     <string name="pip_pause">Pause</string>
+
+    <!-- Logging tab (DESIGN.md §15) -->
+    <string name="logs_title">Logging</string>
+    <string name="logs_level">Minimum level</string>
+    <string name="logs_level_verbose">Verbose</string>
+    <string name="logs_level_debug">Debug</string>
+    <string name="logs_level_info">Info</string>
+    <string name="logs_level_warn">Warning</string>
+    <string name="logs_level_error">Error</string>
+    <string name="logs_level_assert">Fatal</string>
+    <string name="logs_search">Filter by tag or text</string>
+    <string name="logs_share">Share logs</string>
+    <string name="logs_share_chooser">Share FreeTube logs</string>
+    <string name="logs_share_failed">Couldn\'t save the log file</string>
+    <string name="logs_clear">Clear logs</string>
+    <string name="logs_jump_latest">Jump to latest</string>
+    <string name="logs_select">Select lines</string>
+    <string name="logs_select_all">Select all</string>
+    <string name="logs_copy">Copy</string>
+    <string name="logs_end_selection">Stop selecting</string>
+    <string name="logs_select_hint">Tap lines to select them</string>
+    <string name="logs_copy_too_large">Too many lines to copy. Share them instead.</string>
+    <plurals name="logs_selected">
+        <item quantity="one">%1$d selected</item>
+        <item quantity="other">%1$d selected</item>
+    </plurals>
+    <string name="logs_empty">No log lines yet</string>
+    <string name="logs_no_match">No lines match the filter</string>
+    <plurals name="logs_count">
+        <item quantity="one">%1$d of %2$d line</item>
+        <item quantity="other">%1$d of %2$d lines</item>
+    </plurals>
 </resources>

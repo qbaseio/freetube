@@ -1,6 +1,6 @@
 # FreeTube for Android — Design Document
 
-Status: Draft v0.2 · Last updated: 2026-12-16
+Status: Draft v0.3 · Last updated: 2026-12-16
 
 ## 1. Overview
 
@@ -61,7 +61,7 @@ Layered, unidirectional data flow (UDF): **UI → ViewModel → Repository → D
 ┌─────────────────────────────────────────────────────────────────┐
 │ UI (Compose screens)                                            │
 │  Home · Search · Channel · Playlist · VideoDetail/Player ·      │
-│  Downloads · Library(Subscriptions/History) · Settings          │
+│  Downloads · Library(Subscriptions/History) · Settings · Logs   │
 └──────────────┬──────────────────────────────────┬───────────────┘
                │ StateFlow<UiState> / events      │ MediaController
 ┌──────────────▼───────────────┐   ┌──────────────▼───────────────┐
@@ -94,6 +94,7 @@ io.qbase.freetube
 ├── core/
 │   ├── network/                   // OkHttp client, NewPipe Downloader impl
 │   ├── model/                     // domain models (VideoSummary, StreamOption, …)
+│   ├── logging/                   // in-app log capture: LogCollector, logcat parser (M8, §15)
 │   └── util/                      // Result wrappers, formatting, dispatchers
 ├── data/
 │   ├── extractor/                 // NewPipe wrappers → domain models (only place NewPipe types appear)
@@ -185,7 +186,7 @@ data class AudioStream(val url: String, val itag: Int, val container: Container,
 
 Map extractor exceptions to typed errors: `AgeRestricted`, `GeoBlocked`, `Unavailable`, `BotCheck` (captcha or "confirm you're not a bot"), `ExtractionBroken`, `Network`, `InvalidInput`. `ExtractionBroken` shows a message suggesting the user update the app.
 
-`toAppError()` logs the original exception, since the UI only shows the error kind: `ExtractionBroken` with its stack trace, other kinds as one line, network errors not at all. It logs through `java.util.logging` (logger `FreeTube`), which Android forwards to logcat and which also works in JVM unit tests. Read it with `adb logcat -s FreeTube`.
+`toAppError()` logs the original exception, since the UI only shows the error kind: `ExtractionBroken` with its stack trace, other kinds as one line, network errors not at all. It logs through `java.util.logging` (logger `FreeTube`), which Android forwards to logcat and which also works in JVM unit tests. Read it with `adb logcat -s FreeTube`, or on the device in the **Logging** tab when Settings → Diagnostics → *Record app logs* is on (§15).
 
 NewPipe throws `AgeRestrictedContentException` for only some of YouTube's age gates; others (for example `LOGIN_REQUIRED: "Sign in to confirm your age"`) arrive as a plain `ContentNotAvailableException`. `isAgeGate()` maps those to `AgeRestricted` by YouTube's English wording (the status alone also covers private videos). YouTube words the reason in the app's language, so in other languages these still show as unavailable.
 
@@ -355,7 +356,7 @@ Offline playback: the Downloads screen passes the stored document Uri to `Playba
 
 ### 7.1 Components
 
-- **`PlaybackService : MediaSessionService`** owns one `ExoPlayer` and one `MediaSession`. It is declared with `android:foregroundServiceType="mediaPlayback"` and needs these permissions: `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `WAKE_LOCK`. The media notification is exempt from `POST_NOTIFICATIONS`, so playback never asks for it (downloads do, §9). The service builds the player with decoder fallback on (`DefaultRenderersFactory.setEnableDecoderFallback(true)`), so a hardware decoder that fails to start falls back to the next one.
+- **`PlaybackService : MediaSessionService`** owns one `ExoPlayer` and one `MediaSession`. It is declared with `android:foregroundServiceType="mediaPlayback"` and needs these permissions: `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `WAKE_LOCK`. The media notification is exempt from `POST_NOTIFICATIONS`, so playback never asks for it (downloads do, §9). The service builds the player with decoder fallback on (`DefaultRenderersFactory.setEnableDecoderFallback(true)`), so a hardware decoder that fails to start falls back to the next one. While in-app logging is on (§15), the service also attaches Media3's `EventLogger` to the player.
 - The UI talks to the player **only through a `MediaController`** (`PlayerConnection`, connected in `MainActivity.onStart` and released in `onStop`). The Activity never owns the player. That is what lets playback survive the Activity being destroyed, the screen turning off and the app being swiped from recents (configurable).
 - Media3 automatically posts the media notification and starts and stops the foreground state while the player is playing. Lock-screen, Bluetooth and headset controls come from the `MediaSession`.
 
@@ -410,15 +411,15 @@ The sleep timer lives in `PlaybackService`, so it fires with the screen off. Cho
 
 ## 8. UI/UX notes
 
-- Bottom nav: **Home**, **Search**, **Downloads**, **Library**. Settings is reached from the top bar.
+- Bottom nav: **Home**, **Search**, **Downloads**, **Library**, plus **Logging** while in-app logging is on (M8, §15). Settings is reached from the top bar.
 - A persistent **mini-player** above the bottom nav, bound to `PlayerConnection` state. It is hidden on the page of the video that is playing; tapping it opens that page in the current tab.
 - Video detail: player on top (16:9). Full screen when the page's video is playing and the phone is in landscape, either rotated by hand or through the full-screen button (which locks landscape; Back or the button returns to portrait). `MainActivity` handles orientation changes itself (`configChanges`), so rotating doesn't recreate it.
 - Video detail action row below the player: **Download · Add to queue · Share · Subscribe · Audio-only toggle**.
 - Quality picker in the player (Auto / list of heights) and a separate download-quality sheet (§6.2).
 - Dynamic color (Material You), light/dark themes, edge-to-edge. The theme setting (System / Light / Dark) is applied in `MainActivity`, which also sets the system bar icon colors for it.
-- **Settings** (M6): a gear in the top bars of Home and Library opens Settings (every key of §10 except SponsorBlock's), which links to **Open-source licenses** (the app's GPL-3.0 notice and each bundled component with its license).
+- **Settings** (M6): a gear in the top bars of Home and Library opens Settings (every key of §10; SponsorBlock's since M7, and a **Diagnostics** section with *Record app logs* since M8), which links to **Open-source licenses** (the app's GPL-3.0 notice and each bundled component with its license).
 - **Picture-in-picture** (M6): while the video page's video plays (with video, not audio only), leaving the app shrinks it to a PiP window (`setAutoEnterEnabled`, with the player's bounds as the source rect hint and the video's aspect ratio clamped to PiP's limits). In PiP only the video shows; the window has a play/pause action (a `RemoteAction` to a receiver registered while the page is shown). Playback stays in the service, so closing the window only leaves background playback.
-- **Links** (M6): "Open with" for YouTube links and "Share → FreeTube" for text containing one. `YoutubeLinks.parseLink` takes the first URL and returns a video (also for `watch?v=…&list=…`, as YouTube does), channel or playlist; the page opens in the current tab (Home if on Downloads). Other links show "FreeTube can't open this link".
+- **Links** (M6): "Open with" for YouTube links and "Share → FreeTube" for text containing one. `YoutubeLinks.parseLink` takes the first URL and returns a video (also for `watch?v=…&list=…`, as YouTube does), channel or playlist; the page opens in the current tab (Home if on Downloads or Logging, which have no browse pages). Other links show "FreeTube can't open this link".
 
 ---
 
@@ -444,7 +445,17 @@ The sleep timer lives in `PlaybackService`, so it fires with the screen off. Cho
 <service android:name=".download.DownloadJobService"
     android:permission="android.permission.BIND_JOB_SERVICE"
     android:exported="false" />
+
+<!-- Shares exported log files from cache/logs/ (M8, §15.4). -->
+<provider android:name="androidx.core.content.FileProvider"
+    android:authorities="${applicationId}.fileprovider"
+    android:exported="false"
+    android:grantUriPermissions="true">
+  <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
+</provider>
 ```
+
+Reading the app's own log lines (§15) needs no permission: logd returns an app's own UID's lines without `READ_LOGS`. Don't add `READ_LOGS`.
 
 No storage permission goes in the manifest: access to the download folder is granted at runtime through the system folder picker (§6.7). `POST_NOTIFICATIONS` is requested at runtime when the user picks a download option and it isn't granted yet; downloads work without it, only their notifications are hidden. Playback doesn't need it: media-session notifications are exempt.
 
@@ -477,14 +488,15 @@ No storage permission goes in the manifest: access to the download folder is gra
 | `sponsorblock.categoryActions` | sponsor=AUTO_SKIP, selfpromo/interaction/intro/outro=SHOW_BUTTON, others=OFF (stored as `sponsor=AUTO_SKIP,…`; missing entries take the default) |
 | `sponsorblock.server` | `https://sponsor.ajay.app` |
 | `ui.theme` | SYSTEM |
+| `debug.loggingEnabled` | false (M8: records the app's logs and shows the Logging tab, §15) |
 
 ---
 
 ## 11. Testing strategy
 
-- **Unit**: ffmpeg command builders (pure functions: spec → args), ffmpeg progress parser, stream-selection logic (spec + `StreamSet` → chosen streams), domain mappers (use NewPipe fixtures), and the download state machine.
+- **Unit**: ffmpeg command builders (pure functions: spec → args), ffmpeg progress parser, stream-selection logic (spec + `StreamSet` → chosen streams), domain mappers (use NewPipe fixtures), and the download state machine. Since M8 also the logcat line parser, the log filter, log redaction, the copy text and `LogCollector` (ring buffer, batching, stop) with a fake `LogSource`.
 - **Integration (Robolectric/instrumented)**: Room DAOs, `ChunkedHttpDownloader` against `MockWebServer` (ranges, 403 → refresh, resume), and `FfmpegRunner` on device with small fixture files in `androidTest/assets`.
-- **Manual playback checklist**: screen off for 10+ min, Doze (`adb shell dumpsys deviceidle force-idle`), swipe from recents, Bluetooth controls, headphone unplug, incoming call (audio focus), and switching between offline and online items in the queue. Since M6 also: PiP entry and its play/pause action, a sleep timer firing with the screen off, auto-play at the end of the queue, and opening shared links, all on a release build.
+- **Manual playback checklist**: screen off for 10+ min, Doze (`adb shell dumpsys deviceidle force-idle`), swipe from recents, Bluetooth controls, headphone unplug, incoming call (audio focus), and switching between offline and online items in the queue. Since M6 also: PiP entry and its play/pause action, a sleep timer firing with the screen off, auto-play at the end of the queue, and opening shared links, all on a release build. Since M8: turning logging on and off (tab shown and hidden, logcat process started and stopped), and sharing a log file.
 - **Extractor smoke test** (CI nightly, network): resolve a few known video ids. A failure here means YouTube changed something and a NewPipeExtractor update is needed.
 
 ---
@@ -501,6 +513,7 @@ No storage permission goes in the manifest: access to the download folder is gra
 | M5 ✅ | Library: subscriptions feed, history, local playlists, queue | Subscribed channel uploads appear in Home. Done 2026-12-16 on the Android 17 emulator: subscribing to two channels filled Home's Subscriptions feed with both channels' uploads, newest first; history recorded positions and reopening a video resumed from them; local playlists created, renamed, played; queued videos were resolved only when reached, including a queue advancing with the screen off. |
 | M6 ✅ | Polish: PiP, sleep timer, share intents, settings, error states, licenses screen | Release APK built with R8; manual checklist passes. Done 2026-12-16 on the Android 17 emulator with an R8 release build (11.9 MB, from 18.8 MB): links opened and shared to the app open the video, channel or playlist; playback, search and the download sheet's defaults work; PiP entered from a playing video, with working pause/play actions; a 15-minute sleep timer paused playback on time with the screen off; auto-play continued with a related video. |
 | M7 ✅ | SponsorBlock (§14) | Sponsor segments auto-skip during playback, also with the screen off; segments shown on the seek bar. Done 2026-12-16 on the Android 17 emulator: a sponsor read auto-skipped with "Skipped: Sponsor · Undo", and Undo replayed it; a segment at 0:00 was skipped as the video started; with the screen off, playback jumped from a segment's start to its end; an intro showed a "Skip Intro" button; segments were drawn on the seek bar; skipping also worked in the R8 release build. |
+| M8 ✅ | In-app logs (§15): *Record app logs* setting, `LogCollector`, `EventLogger` in the player, Logging tab, share as a file | With logging on, the Logging tab shows a playing video's `EventLogger` lines and the `FreeTube` line behind a failed video; filtering by level and text works; a shared file opens in another app, with stream URLs redacted; turning logging off hides the tab and stops the logcat process. Checked on an R8 release build too. Done 2026-12-17 on the Android 17 emulator, debug and R8 release builds: turning logging on added the Logging tab and started a `logcat` child process; playing a video showed its `FreeTube` resolve line and `EventLogger` lines through to `ENDED`; level and text filters narrowed the list; Share opened the share sheet with the exported file (header plus lines); a link opened from the Logging tab opened in Home; turning logging off hid the tab and ended the `logcat` process. Redaction is covered by unit tests (no stream URL was logged in these runs). |
 
 ---
 
@@ -515,11 +528,13 @@ No storage permission goes in the manifest: access to the download folder is gra
 | minSdk 37 limits the install base | Intentional for now. Lowering it later mostly affects UIDT (API 34+) and foreground-service-type APIs (API 29+/34+). |
 | Battery use in background | Audio-only background mode by default, and wake locks held only while actually playing (Media3 handles this). "Keep video" mode uses more battery and data; say so in the setting's description. |
 | User revokes folder access | Check the grant before each export; keep the file in cache and ask the user to pick a folder again (§6.7). |
+| Logs reveal what the user watched, or stream URLs that carry their IP address | Logging is off by default and logs stay in memory; nothing leaves the device unless the user shares it. The app's own log lines never include stream URLs, and an export redacts the stream URLs that library messages contain (§15.4). |
 
 Decisions (resolved 2026-12-16):
 1. "Keep video" background mode keeps downloading video segments with the screen off (§7.2).
 2. Downloads go to a separate folder the user grants access to through the system folder picker, not to MediaStore collections (§6.7).
 3. SponsorBlock is on the roadmap as M7 (§14). Return YouTube Dislike is not planned.
+4. In-app logs are M8 (§15): captured from the app's own logcat, kept in memory only, and shown in a Logging tab that appears only while the setting is on.
 
 ---
 
@@ -548,3 +563,61 @@ Decisions (resolved 2026-12-16):
 - Off by default; enabled in Settings → SponsorBlock, with an action per category (auto-skip / show button / off) and the server. See §10.
 - SponsorBlock data is licensed CC BY-NC-SA 4.0: credited in the licenses screen.
 - Later (not M7): optionally cut sponsor segments out of downloads with ffmpeg (`-ss`/`-to` + concat demuxer), and let users submit segments.
+
+---
+
+## 15. In-app logs (M8)
+
+In-app logs let a user, or a developer with the phone but no adb, see why playback, extraction or a download failed. Logging is off by default. Settings → **Diagnostics** → *Record app logs* (`debug.loggingEnabled`, §10) turns it on. The switch's summary says that logs stay on the device unless the user shares them.
+
+### 15.1 Capture
+
+- **Source: the app's own logcat.** logd gives an app its own UID's lines without `READ_LOGS`. `LogcatSource` runs `logcat -v threadtime -T 5000` (streaming, not `-d`) through `ProcessBuilder` on the injected `@IoDispatcher`. Behind the `LogSource` interface, tests use a fake. `-T` makes logcat first print the most recent lines the device buffer still holds for the app. So lines from before logging was turned on show up too, as does a crash from the previous run if the buffer hasn't dropped it yet.
+- **Parsing:** `parseLogcatLine()` (pure, unit-tested) turns a `threadtime` line (`MM-DD HH:MM:SS.mmm PID TID L TAG: message`) into `LogEntry(time, pid, tid, level, tag, message)`. Logcat prints each line of a multi-line message (such as a stack trace) with its own header, so there are no continuation lines. Lines that don't parse, such as logcat's `--------- beginning of …` banners, are dropped.
+- **Buffer:** `LogCollector` (`@Singleton`, `core/logging/`) keeps the last **5,000** entries in memory. It publishes them as a `StateFlow<List<LogEntry>>` in batches, at most every 250 ms, so a burst of lines doesn't recompose the screen once per line. Nothing is written to disk, except an export the user shares (§15.4).
+- **Lifecycle:** `FreeTubeApp` watches the setting from an app-wide coroutine and calls `start()` and `stop()`.
+  - Collection runs for as long as the process lives with the setting on, also with the screen off. The reader blocks on a pipe, so it holds no wake lock and costs nothing while nothing is logged.
+  - `stop()` destroys the logcat process and empties the buffer. As with ffmpeg (§6.3), killing the process closes its pipe, so a read that throws after a stop counts as cancellation, not as an error.
+  - **Clear** on the Logging tab only empties the buffer. New lines keep coming.
+
+### 15.2 What is logged
+
+- Everything the app's process logs:
+  - `FreeTube` (`toAppError()`, §5.3, and the lines below)
+  - Media3 (`ExoPlayerImpl`, `MediaCodecRenderer`, `EventLogger`)
+  - NewPipe
+  - crashes (`AndroidRuntime`)
+  - system messages about the app's UID
+- **Player events:** while the setting is on, `PlaybackService` adds Media3's `EventLogger` to the player as an analytics listener, and removes it when the setting goes off. It logs state changes, track selections, load errors with their HTTP status, and decoder initialization. It is verbose, so it runs only while logging is on.
+- **`FreeTube` lines at key points**, through the same `java.util.logging` logger as §5.3. This keeps `DownloadEngine` free of Android calls and works in JVM tests. These lines are written whether or not the setting is on, so `adb logcat -s FreeTube` shows them too:
+  - the `PlaybackPlan` chosen for a video: kind, codec family, heights and audio track
+  - each playback error with its error code and HTTP status, each re-resolve after a 403 (`ForbiddenRetries`), and each queue item skipped because it can't be resolved
+  - download status changes
+  - ffmpeg's exit code and the last lines of its error output on failure
+- **Rule:** the app's own log lines never include stream URLs. Video ids and titles are fine.
+
+### 15.3 Logging tab
+
+- A fifth bottom-nav tab, **Logging** (bug icon, after Library), is shown only while `debug.loggingEnabled` is on. Its graph, `LogsGraph` with start route `LogsRoute`, is always registered; only the bar item is hidden. Turning the setting off while on the tab switches to Home. Shared links open in Home when on Logging, as they do from Downloads (§8).
+- The screen is `ui/screen/logs/LogsScreen.kt` with `LogsViewModel.kt`:
+  - A monospace list with the newest line at the bottom. Each line shows the time, level, tag and message, colored by level (errors and warnings stand out).
+  - The list follows new lines while scrolled to the bottom. Scrolling up stops following, and a **Jump to latest** button resumes.
+- **Selecting lines to copy or share them.** Long-pressing a line, or the top bar's **Select lines** button, starts selection mode; tapping lines then adds or removes them (selected lines are highlighted). The top bar becomes "N selected" with **Select all** (every line the filter shows), **Copy** and **Share**, and ✕ or Back ends the mode.
+  - The list stops following new lines while selecting, so lines don't move under the user's finger.
+  - **Copy** puts the selected lines on the clipboard in logcat's format, one per line, with stream URLs redacted like an export (`formatLogCopy`, pure and unit-tested), then ends selection mode. Android shows its own confirmation. Selections over `MAX_COPY_CHARS` (200,000 characters, well under Binder's ~1 MB limit for clip data) aren't copied: a snackbar suggests Share instead.
+  - **Share** shares only the selected lines (§15.4).
+  - The selection lives in the ViewModel, keyed by line id. Lines that leave the buffer or the filter drop out of it.
+- The top bar has:
+  - **Select lines** (see above)
+  - a **minimum level** (Verbose, Debug, Info, Warn, Error; default Debug)
+  - a **search** box, matching tag or message, case-insensitive
+  - **Clear**
+  - **Share**
+- Filtering is done by `filterLogs(entries, minLevel, query)`, which is pure and unit-tested. The filter lives in the ViewModel and isn't persisted.
+
+### 15.4 Sharing
+
+- **Share** writes the selected lines (in selection mode) or else the lines the current filter shows to `cache/logs/freetube-logs-<yyyyMMdd-HHmmss>.txt`, deleting older exports first. It sends the file with `ACTION_SEND` (`text/plain`) through `FileProvider` (`${applicationId}.fileprovider`, path `logs/` in the cache, §9), with a read grant.
+  - The file starts with a header: app version, Android version and device model.
+  - The logs go as a file, not `EXTRA_TEXT`, because 5,000 lines exceed the binder transaction limit.
+- **Redaction:** library messages (Media3, OkHttp) can contain stream URLs. These carry the device's IP address and must not be persisted (CLAUDE.md). `redactStreamUrls()` (pure, unit-tested) replaces the path and query of every `*.googlevideo.com` URL in an export or a copy with `…`. App log lines that carry a foreign exception's message go through it too. The screen shows lines unredacted, since they stay in memory.

@@ -64,6 +64,7 @@ import io.qbase.freetube.ui.screen.library.HistoryScreen
 import io.qbase.freetube.ui.screen.library.LibraryScreen
 import io.qbase.freetube.ui.screen.library.LocalPlaylistScreen
 import io.qbase.freetube.ui.screen.library.SubscriptionsScreen
+import io.qbase.freetube.ui.screen.logs.LogsScreen
 import io.qbase.freetube.ui.screen.playlist.PlaylistScreen
 import io.qbase.freetube.ui.screen.search.SearchScreen
 import io.qbase.freetube.ui.screen.settings.LicensesScreen
@@ -76,12 +77,14 @@ import kotlinx.serialization.Serializable
 @Serializable data object SearchGraph
 @Serializable data object DownloadsGraph
 @Serializable data object LibraryGraph
+@Serializable data object LogsGraph
 
 // Tab start destinations.
 @Serializable data object HomeRoute
 @Serializable data object SearchRoute
 @Serializable data object DownloadsRoute
 @Serializable data object LibraryRoute
+@Serializable data object LogsRoute
 
 // Browse destinations, available inside every browsing tab.
 @Serializable data class VideoRoute(val id: String)
@@ -109,6 +112,9 @@ private enum class Tab(
     SEARCH(SearchGraph, SearchRoute, R.string.nav_search, R.drawable.ic_search),
     DOWNLOADS(DownloadsGraph, DownloadsRoute, R.string.nav_downloads, R.drawable.ic_download),
     LIBRARY(LibraryGraph, LibraryRoute, R.string.nav_library, R.drawable.ic_video_library),
+
+    /** Only while in-app logging is on (DESIGN.md §15.3). */
+    LOGGING(LogsGraph, LogsRoute, R.string.nav_logging, R.drawable.ic_bug_report),
 }
 
 /** A link to open; [seq] distinguishes repeated requests for the same link. */
@@ -122,6 +128,8 @@ fun FreeTubeNavHost(
     openDownloadsRequest: Int = 0,
     /** A link opened with, or shared to, the app; a new [LinkRequest.seq] opens it. */
     openLinkRequest: LinkRequest? = null,
+    /** Shows the Logging tab (setting `debug.loggingEnabled`); null until the setting has loaded. */
+    showLoggingTab: Boolean? = false,
 ) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -132,6 +140,12 @@ fun FreeTubeNavHost(
     val inPip = rememberIsInPip()
     LaunchedEffect(openDownloadsRequest) {
         if (openDownloadsRequest > 0) navController.selectTab(Tab.DOWNLOADS, alreadySelected = false)
+    }
+    // Logging was turned off while its tab was open.
+    LaunchedEffect(showLoggingTab) {
+        if (showLoggingTab == false && navController.currentDestination?.hierarchy?.any { it.hasRoute(LogsGraph::class) } == true) {
+            navController.selectTab(Tab.HOME, alreadySelected = false)
+        }
     }
     // Video menu, save-to-playlist and queue, shared by every screen.
     val libraryActions: LibraryActionsViewModel = hiltViewModel()
@@ -168,8 +182,9 @@ fun FreeTubeNavHost(
             snackbar.showSnackbar(linkNotSupported)
             return@LaunchedEffect
         }
-        // Open it in the current tab, unless that tab has no browse pages (Downloads).
-        if (currentDestination?.hierarchy?.any { it.hasRoute(DownloadsGraph::class) } != false) {
+        // Open it in the current tab, unless that tab has no browse pages (Downloads, Logging).
+        val hierarchy = currentDestination?.hierarchy
+        if (hierarchy == null || hierarchy.any { it.hasRoute(DownloadsGraph::class) || it.hasRoute(LogsGraph::class) }) {
             navController.selectTab(Tab.HOME, alreadySelected = false)
         }
         navController.navigate(
@@ -245,7 +260,7 @@ fun FreeTubeNavHost(
                     )
                 }
                 NavigationBar {
-                    Tab.entries.forEach { tab ->
+                    Tab.entries.filter { it != Tab.LOGGING || showLoggingTab == true }.forEach { tab ->
                         val selected = currentDestination?.hierarchy?.any { it.hasRoute(tab.graph::class) } == true
                         NavigationBarItem(
                             selected = selected,
@@ -300,6 +315,9 @@ fun FreeTubeNavHost(
                     composable<SubscriptionsRoute> { SubscriptionsScreen(actions, onBack = navController::popBackStack) }
                     composable<LocalPlaylistRoute> { LocalPlaylistScreen(actions, onBack = navController::popBackStack) }
                     browseDestinations(navController, actions)
+                }
+                navigation<LogsGraph>(startDestination = LogsRoute) {
+                    composable<LogsRoute> { LogsScreen() }
                 }
             }
         }

@@ -8,7 +8,7 @@ FreeTube is an Android app for browsing YouTube without a Google account. It dow
 
 **Read [docs/DESIGN.md](docs/DESIGN.md) before any non-trivial change.** It is the source of truth for architecture, the download pipeline, background-playback requirements and milestones. When a change alters the design, update DESIGN.md in the same change.
 
-Current state: milestones M0 (setup) to M7 (SponsorBlock) are done; the roadmap in DESIGN.md §12 is complete.
+Current state: milestones M0 (setup) to M8 (in-app logs) are done; the roadmap in DESIGN.md §12 is complete.
 
 ## Build & run
 
@@ -66,11 +66,18 @@ Kotlin, coroutines/Flow · Jetpack Compose + Material 3 · Navigation Compose ·
 - Incoming links are parsed by `YoutubeLinks.parseLink` (pure, unit-tested) and opened through `FreeTubeNavHost`'s `openLinkRequest`.
 - Library (DESIGN.md §5.4): subscriptions are keyed by the canonical `/channel/UC…` URL. The feed comes from `YoutubeExtractor.channelUploads` (RSS, Videos-tab fallback) through the `ChannelUploadsSource` seam, so `SubscriptionRepository` is unit-tested with fakes. Video menus, the save dialog and the queue sheet are reached through `BrowseActions` (`openVideoMenu`, `saveToPlaylist`), hosted once in the nav host.
 - SponsorBlock (DESIGN.md §14) skips segments inside `PlaybackService` (`SegmentSkipper`, with `PlayerMessage`s at segment starts), never in the UI, so skipping also works with the screen off. Use the hashed-prefix API so the video id is never sent. Parsing and `planSegments` are pure and unit-tested; the UI only reads segments and the last skip from the session extras (`SegmentExtras`).
+- In-app logs (DESIGN.md §15):
+  - `LogCollector` reads the app's own logcat through the `LogSource` seam, only while `debug.loggingEnabled` is on. Lines stay in memory (5,000) and nothing goes to disk except a user-initiated export.
+  - Don't add `READ_LOGS`: the app's own lines need no permission.
+  - Never log stream URLs from app code, and keep `redactStreamUrls()` on exports and copies.
+  - The Logging tab is shown only while the setting is on.
+  - `PlaybackService` attaches Media3's `EventLogger` only while logging is on.
+  - `parseLogcatLine`, `filterLogs`, `redactStreamUrls` and `formatLogCopy` are pure and unit-tested.
 
 ## Conventions
 
 - One screen = `XxxScreen.kt` (stateless composables + a stateful entry point) + `XxxViewModel.kt`.
-- To see why a screen shows an error, run `adb logcat -s FreeTube`: `toAppError()` logs the original exception (DESIGN.md §5.3).
+- To see why a screen shows an error, run `adb logcat -s FreeTube`: `toAppError()` logs the original exception (DESIGN.md §5.3). Without adb, turn on Settings → Diagnostics → *Record app logs* and open the Logging tab (DESIGN.md §15).
 - Repositories return `Outcome<T>` (`Success` / `Failure(AppError)`, in `core/model/AppError.kt`). Map exceptions with `Throwable.toAppError()` and rethrow `CancellationException`. No raw exceptions in UI state.
 - Navigation uses type-safe `@Serializable` routes in `ui/navigation/FreeTubeNavHost.kt`. Each bottom tab is a nested graph with its own back stack; register browse pages (video, channel, playlist) through `browseDestinations()` so they exist in every browsing tab. When re-selecting a tab, pop to the tab's **start route**, never to its graph: popping to the graph removes the start screen and breaks saving back stacks.
 - Browse screens open other pages through `BrowseActions` (`ui/components/ListItems.kt`), not through the NavController directly.

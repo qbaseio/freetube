@@ -12,6 +12,8 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import io.qbase.freetube.core.logging.LogSource
+import io.qbase.freetube.core.logging.LogcatSource
 import io.qbase.freetube.core.network.OkHttpNewPipeDownloader
 import io.qbase.freetube.core.util.IoDispatcher
 import io.qbase.freetube.data.db.AppDatabase
@@ -86,6 +88,9 @@ object AppModule {
 abstract class BindingsModule {
     @Binds
     abstract fun bindNewPipeDownloader(impl: OkHttpNewPipeDownloader): Downloader
+
+    @Binds
+    abstract fun bindLogSource(impl: LogcatSource): LogSource
 
     companion object {
         @Provides

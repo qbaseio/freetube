@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import androidx.media3.common.MediaItem
 import dagger.hilt.android.qualifiers.ApplicationContext
+import io.qbase.freetube.core.logging.appLog
 import io.qbase.freetube.core.model.AppError
 import io.qbase.freetube.core.model.Outcome
 import io.qbase.freetube.core.model.VideoDetail
@@ -28,7 +29,10 @@ class PlaybackResolver @Inject constructor(
             is Outcome.Failure -> return result
         }
         val plan = planPlayback(detail, HardwareCodecs.families, targetHeight(settingsRepository.settings.first()))
-            ?: return Outcome.Failure(AppError.Unavailable("No playable stream"))
+            ?: return Outcome.Failure(AppError.Unavailable("No playable stream")).also {
+                appLog.info("Resolved $videoId: no playable stream")
+            }
+        appLog.info("Resolved $videoId${if (forceRefresh) " (refreshed)" else ""}: ${plan.describe()}")
         return Outcome.Success(mediaItem(detail, plan))
     }
 
