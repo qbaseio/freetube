@@ -68,9 +68,11 @@ class DownloadEngine(
             val output = processedOutput(dir) ?: produce(download, dir, onProgress)
             checkStillWanted(id)
             onProgress(DownloadProgress(download.title, DownloadStatus.PROCESSING, null))
+            // Read the row again: the playlist may have been renamed or deleted while the download ran (§6.8).
+            val playlist = dao.get(id)?.playlist
             val exported = exporter.export(
                 output,
-                DownloadFileNames.subfolder(download.kind == DownloadKind.VIDEO),
+                playlist,
                 DownloadFileNames.fileName(download.title, download.videoId, output.extension),
             )
             dao.setCompleted(id, exported.uri, exported.name, exported.size, clock())

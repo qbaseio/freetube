@@ -98,7 +98,7 @@ fun QueueSheet(player: Player, onOpenVideo: (String) -> Unit, onDismiss: () -> U
                     video = video,
                     onClick = {
                         if (current) {
-                            onOpenVideo(video.id)
+                            if (MediaItems.isVideoId(video.id)) onOpenVideo(video.id) // a file without a video id has no page
                             onDismiss()
                         } else {
                             player.seekTo(index, 0)

@@ -3,6 +3,16 @@ package io.qbase.freetube.ui.screen.downloads
 import android.content.Context
 import android.text.format.Formatter
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
+import io.qbase.freetube.download.storage.ChangeResult
+import io.qbase.freetube.download.storage.DownloadPlaylist
+import io.qbase.freetube.ui.library.PlaylistNameDialog
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -51,34 +61,41 @@ import io.qbase.freetube.ui.components.MessageState
 import io.qbase.freetube.ui.components.VideoThumbnail
 import io.qbase.freetube.ui.download.rememberFolderPicker
 
-/** The Downloads tab: every download with its state and actions, plus the download folder (DESIGN.md §6.7). */
+/**
+ * The Downloads tab (DESIGN.md §6.8): downloads in progress, then the playlists of the download folder, then
+ * files under an earlier folder. Tapping a playlist opens it through [onOpenPlaylist].
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DownloadsScreen(viewModel: DownloadsViewModel = hiltViewModel()) {
+fun DownloadsScreen(onOpenPlaylist: (String?) -> Unit, viewModel: DownloadsViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val pickFolder = rememberFolderPicker(viewModel::onFolderPicked)
     val snackbar = remember { SnackbarHostState() }
     var removing by remember { mutableStateOf<DownloadEntity?>(null) }
+    var creating by rememberSaveable { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf<DownloadPlaylist?>(null) }
+    var deleting by remember { mutableStateOf<DownloadPlaylist?>(null) }
     val listState = rememberLazyListState()
-    // The list is newest first and keeps its anchor item in view, so a new download would land above the
-    // visible area. Bring it into view when the user was looking at the top of the list.
-    val newestId = state.downloads.firstOrNull()?.id
+    // A new download lands at the top of "In progress"; bring it into view when the user was looking at the top.
+    val newestId = state.inProgress.firstOrNull()?.id
     LaunchedEffect(newestId) {
         if (newestId != null && listState.firstVisibleItemIndex <= 1) listState.animateScrollToItem(0)
     }
 
     LifecycleResumeEffect(viewModel) {
-        viewModel.refreshFolder()
+        viewModel.onResume()
         onPauseOrDispose { }
     }
     val fileMissing = stringResource(R.string.download_file_missing)
     val folderFailed = stringResource(R.string.download_folder_failed)
+    val resources = LocalResources.current
     LaunchedEffect(viewModel) {
         viewModel.events.collect {
             when (it) {
                 DownloadsEvent.FileMissing -> snackbar.showSnackbar(fileMissing)
                 DownloadsEvent.FolderUnusable -> snackbar.showSnackbar(folderFailed)
                 DownloadsEvent.PickFolder -> pickFolder()
+                is DownloadsEvent.ChangeFailed -> snackbar.showSnackbar(resources.getString(changeFailedText(it.result)))
             }
         }
     }
@@ -98,6 +115,41 @@ fun DownloadsScreen(viewModel: DownloadsViewModel = hiltViewModel()) {
                     Text(stringResource(R.string.download_remove_keep_file))
                 }
             },
+        )
+    }
+    if (creating) {
+        PlaylistNameDialog(
+            title = stringResource(R.string.action_new_playlist),
+            confirm = stringResource(R.string.action_create),
+            onConfirm = { viewModel.createPlaylist(it); creating = false },
+            onDismiss = { creating = false },
+        )
+    }
+    renaming?.let { playlist ->
+        PlaylistNameDialog(
+            title = stringResource(R.string.playlist_rename_title),
+            confirm = stringResource(R.string.action_rename),
+            initial = playlist.name.orEmpty(),
+            onConfirm = { viewModel.renamePlaylist(playlist, it); renaming = null },
+            onDismiss = { renaming = null },
+        )
+    }
+    deleting?.let { playlist ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text(stringResource(R.string.playlist_delete_title, playlist.name.orEmpty())) },
+            text = {
+                Text(
+                    pluralStringResource(R.plurals.download_file_count, playlist.items.size, playlist.items.size) + ". " +
+                        stringResource(R.string.download_playlist_delete_text),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { viewModel.deletePlaylist(playlist); deleting = null }) {
+                    Text(stringResource(R.string.action_delete))
+                }
+            },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text(stringResource(R.string.action_cancel)) } },
         )
     }
 
@@ -123,6 +175,9 @@ fun DownloadsScreen(viewModel: DownloadsViewModel = hiltViewModel()) {
                     }
                 },
                 actions = {
+                    IconButton(onClick = { creating = true }, enabled = !state.busy) {
+                        Icon(painterResource(R.drawable.ic_add), contentDescription = stringResource(R.string.action_new_playlist))
+                    }
                     IconButton(onClick = pickFolder) {
                         Icon(painterResource(R.drawable.ic_folder), contentDescription = stringResource(R.string.download_folder_change))
                     }
@@ -131,25 +186,133 @@ fun DownloadsScreen(viewModel: DownloadsViewModel = hiltViewModel()) {
         },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
+            if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (state.folderProblem) FolderBanner(onChoose = pickFolder)
-            if (state.loaded && state.downloads.isEmpty()) {
-                MessageState(stringResource(R.string.downloads_empty), Modifier.fillMaxSize())
-            } else {
-                LazyColumn(Modifier.fillMaxSize(), state = listState) {
-                    items(state.downloads, key = { it.id }) { download ->
-                        DownloadRow(
-                            download = download,
-                            onPlay = { viewModel.play(download) },
-                            onPause = { viewModel.pause(download) },
-                            onResume = { viewModel.resume(download) },
-                            onCancel = { viewModel.cancel(download) },
-                            onRemove = { removing = download },
-                        )
+            PullToRefreshBox(isRefreshing = state.refreshing, onRefresh = viewModel::refresh, modifier = Modifier.fillMaxSize()) {
+                if (state.loaded && state.isEmpty) {
+                    MessageState(stringResource(R.string.downloads_empty), Modifier.fillMaxSize())
+                } else {
+                    val inProgressTitle = stringResource(R.string.download_section_in_progress)
+                    val playlistsTitle = stringResource(R.string.download_section_playlists)
+                    val elsewhereTitle = stringResource(R.string.download_section_elsewhere)
+                    LazyColumn(Modifier.fillMaxSize(), state = listState) {
+                        if (state.inProgress.isNotEmpty()) {
+                            item(key = "h-progress") { SectionTitle(inProgressTitle) }
+                            items(state.inProgress, key = { "d-${it.id}" }) { download ->
+                                DownloadRow(
+                                    download = download,
+                                    onPlay = {},
+                                    onPause = { viewModel.pause(download) },
+                                    onResume = { viewModel.resume(download) },
+                                    onCancel = { viewModel.cancel(download) },
+                                    onRemove = { removing = download },
+                                )
+                            }
+                        }
+                        if (state.playlists.isNotEmpty()) {
+                            item(key = "h-playlists") { SectionTitle(playlistsTitle) }
+                            items(state.playlists, key = { "p-${it.documentId}" }) { playlist ->
+                                PlaylistRow(
+                                    playlist = playlist,
+                                    enabled = !state.busy,
+                                    onOpen = { onOpenPlaylist(playlist.name) },
+                                    onPlay = { viewModel.playPlaylist(playlist) },
+                                    onRename = { renaming = playlist },
+                                    onDelete = { deleting = playlist },
+                                )
+                            }
+                        }
+                        if (state.elsewhere.isNotEmpty()) {
+                            item(key = "h-elsewhere") { SectionTitle(elsewhereTitle) }
+                            items(state.elsewhere, key = { "e-${it.id}" }) { download ->
+                                DownloadRow(
+                                    download = download,
+                                    onPlay = { viewModel.play(download) },
+                                    onPause = {},
+                                    onResume = {},
+                                    onCancel = {},
+                                    onRemove = { removing = download },
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp),
+    )
+}
+
+@Composable
+private fun PlaylistRow(
+    playlist: DownloadPlaylist,
+    enabled: Boolean,
+    onOpen: () -> Unit,
+    onPlay: () -> Unit,
+    onRename: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val context = LocalContext.current
+    var menu by remember { mutableStateOf(false) }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpen)
+            .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        VideoThumbnail(playlist.cover, Modifier.width(112.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                playlist.name ?: stringResource(R.string.download_playlist_unsorted),
+                style = MaterialTheme.typography.bodyLarge,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                stringResource(
+                    R.string.download_playlist_summary,
+                    pluralStringResource(R.plurals.download_file_count, playlist.items.size, playlist.items.size),
+                    Formatter.formatShortFileSize(context, playlist.totalBytes),
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        IconButton(onClick = onPlay, enabled = playlist.items.isNotEmpty()) {
+            Icon(painterResource(R.drawable.ic_play_arrow), contentDescription = stringResource(R.string.action_play_all))
+        }
+        // Unsorted is the download folder itself: it can't be renamed or deleted.
+        if (playlist.name != null) {
+            Box {
+                IconButton(onClick = { menu = true }, enabled = enabled) {
+                    Icon(painterResource(R.drawable.ic_more_vert), contentDescription = stringResource(R.string.download_more))
+                }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text(stringResource(R.string.action_rename)) }, onClick = { menu = false; onRename() })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.action_delete)) }, onClick = { menu = false; onDelete() })
+                }
+            }
+        }
+    }
+}
+
+/** What to tell the user when a playlist change didn't go through. */
+internal fun changeFailedText(result: ChangeResult): Int = when (result) {
+    ChangeResult.INVALID_NAME -> R.string.download_playlist_name_invalid
+    ChangeResult.NAME_TAKEN -> R.string.download_playlist_name_taken
+    ChangeResult.FOLDER_UNUSABLE -> R.string.download_folder_lost
+    ChangeResult.DONE, ChangeResult.FAILED -> R.string.download_playlist_change_failed
 }
 
 @Composable
@@ -189,6 +352,18 @@ private fun DownloadRow(
         VideoThumbnail(download.thumbnailUrl, Modifier.width(112.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(download.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (status != DownloadStatus.COMPLETED) {
+                Text(
+                    stringResource(
+                        R.string.download_playlist_target,
+                        download.playlist ?: stringResource(R.string.download_playlist_unsorted),
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             Text(
                 statusText(context, download),
                 style = MaterialTheme.typography.bodySmall,

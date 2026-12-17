@@ -40,6 +40,8 @@ data class DownloadEntity(
     @ColumnInfo(name = "retry_count", defaultValue = "0") val retryCount: Int = 0,
     @ColumnInfo(name = "created_at") val createdAt: Long,
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
+    /** The download playlist (folder name) the file goes into; null for Unsorted (DESIGN.md §6.8). */
+    val playlist: String? = null,
 )
 
 @Dao
@@ -87,4 +89,18 @@ interface DownloadDao {
 
     @Query("SELECT id FROM downloads WHERE status = 'FAILED' AND error_kind = 'FOLDER_ACCESS_LOST'")
     suspend fun folderLostIds(): List<Long>
+
+    @Query("SELECT * FROM downloads")
+    suspend fun all(): List<DownloadEntity>
+
+    /** A scan found a finished file somewhere else (renamed or moved, DESIGN.md §6.8). */
+    @Query("UPDATE downloads SET output_uri = :uri, output_name = :name, output_size = :size WHERE id = :id")
+    suspend fun setOutput(id: Long, uri: String, name: String, size: Long)
+
+    @Query("DELETE FROM downloads WHERE id IN (:ids)")
+    suspend fun deleteAll(ids: List<Long>)
+
+    /** Unfinished downloads follow their playlist when it is renamed ([to] a name) or deleted ([to] null). */
+    @Query("UPDATE downloads SET playlist = :to WHERE playlist = :from COLLATE NOCASE AND status != 'COMPLETED'")
+    suspend fun retargetPlaylist(from: String, to: String?)
 }

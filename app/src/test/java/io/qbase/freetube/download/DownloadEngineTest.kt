@@ -88,12 +88,12 @@ class DownloadEngineTest {
         chapters = emptyList(),
     )
 
-    private fun add(spec: DownloadSpec, status: DownloadStatus = DownloadStatus.QUEUED): Long =
+    private fun add(spec: DownloadSpec, status: DownloadStatus = DownloadStatus.QUEUED, playlist: String? = null): Long =
         dao.add(
             DownloadEntity(
                 videoId = "vid", title = "A title", channel = "Chan", thumbnailUrl = server.url("/thumb.jpg"), durationMs = 10_000,
                 kind = if (spec is DownloadSpec.Video) DownloadKind.VIDEO else DownloadKind.AUDIO,
-                specJson = spec.toJson(), status = status, createdAt = 0, updatedAt = 0,
+                specJson = spec.toJson(), status = status, createdAt = 0, updatedAt = 0, playlist = playlist,
             ),
         )
 
@@ -112,7 +112,7 @@ class DownloadEngineTest {
         assertArrayEquals(videoBytes, ffmpeg.inputs[0])
         assertArrayEquals(audioBytes, ffmpeg.inputs[1])
         assertTrue(args.containsAll(listOf("-c", "copy", "title=A title", "artist=Chan", "date=2023-11-14", "-f", "mp4")))
-        assertEquals("Video" to "A title [vid].mp4", exporter.exported.single())
+        assertEquals(null to "A title [vid].mp4", exporter.exported.single())
 
         val row = dao.rows.getValue(id)
         assertEquals(DownloadStatus.COMPLETED, row.status)
@@ -123,13 +123,29 @@ class DownloadEngineTest {
     }
 
     @Test
+    fun `a download is exported into its playlist`() = runBlocking {
+        val id = add(DownloadSpec.Audio(AudioDownloadFormat.M4A_ORIGINAL), playlist = "Audiobook")
+        assertTrue(engine.run(id) is DownloadResult.Completed)
+        assertEquals("Audiobook" to "A title [vid].m4a", exporter.exported.single())
+    }
+
+    @Test
+    fun `a playlist renamed while the download runs is followed`() = runBlocking {
+        val id = add(video1080, playlist = "Old")
+        // The user renames the playlist while the streams download (DESIGN.md §6.8).
+        dao.onSetBytes = { dao.retargetPlaylist("old", "New") }
+        assertTrue(engine.run(id) is DownloadResult.Completed)
+        assertEquals("New" to "A title [vid].mp4", exporter.exported.single())
+    }
+
+    @Test
     fun `mp3 download embeds the thumbnail as cover`() = runBlocking {
         val id = add(DownloadSpec.Audio(AudioDownloadFormat.MP3_192))
         assertTrue(engine.run(id) is DownloadResult.Completed)
         val args = ffmpeg.calls.single()
         assertTrue(args.containsAll(listOf("libmp3lame", "192k", "-map", "1:v:0")))
         assertTrue(args.any { it.endsWith("cover.img") })
-        assertEquals("Audio" to "A title [vid].mp3", exporter.exported.single())
+        assertEquals(null to "A title [vid].mp3", exporter.exported.single())
     }
 
     @Test
@@ -237,11 +253,11 @@ private class FakeFfmpeg : FfmpegRunner {
 
 private class FakeExporter : DownloadExporter {
     var lost = false
-    val exported = mutableListOf<Pair<String, String>>()
+    val exported = mutableListOf<Pair<String?, String>>()
 
-    override suspend fun export(source: File, subfolder: String, displayName: String): ExportedFile {
+    override suspend fun export(source: File, playlist: String?, displayName: String): ExportedFile {
         if (lost) throw FolderAccessLostException("revoked")
-        exported += subfolder to displayName
+        exported += playlist to displayName
         return ExportedFile("content://out/$displayName", displayName, source.length())
     }
 }
@@ -285,4 +301,14 @@ private class FakeDao : DownloadDao {
         change(id) { it.copy(status = DownloadStatus.COMPLETED, outputUri = uri, outputName = name, outputSize = size) }
 
     override suspend fun folderLostIds() = rows.values.filter { it.errorKind == DownloadError.FOLDER_ACCESS_LOST }.map { it.id }
+    override suspend fun all() = rows.values.toList()
+    override suspend fun setOutput(id: Long, uri: String, name: String, size: Long) =
+        change(id) { it.copy(outputUri = uri, outputName = name, outputSize = size) }
+    override suspend fun deleteAll(ids: List<Long>) {
+        ids.forEach(rows::remove)
+    }
+    override suspend fun retargetPlaylist(from: String, to: String?) {
+        rows.values.filter { it.playlist.equals(from, ignoreCase = true) && it.status != DownloadStatus.COMPLETED }
+            .forEach { row -> rows[row.id] = row.copy(playlist = to) }
+    }
 }

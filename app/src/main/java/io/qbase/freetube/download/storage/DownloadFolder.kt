@@ -12,6 +12,8 @@ import io.qbase.freetube.core.util.IoDispatcher
 import io.qbase.freetube.data.prefs.SettingsRepository
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
@@ -25,8 +27,11 @@ data class ExportedFile(val uri: String, val name: String, val size: Long)
 
 /** Copies finished files into the user's download folder. Separate from [DownloadFolder] so the engine can be tested. */
 interface DownloadExporter {
-    /** @throws FolderAccessLostException if the folder can't be used; nothing is left behind in it then. */
-    suspend fun export(source: File, subfolder: String, displayName: String): ExportedFile
+    /**
+     * Copies [source] into the [playlist] folder (created if missing; null for Unsorted, DESIGN.md §6.8).
+     * @throws FolderAccessLostException if the folder can't be used; nothing is left behind in it then.
+     */
+    suspend fun export(source: File, playlist: String?, displayName: String): ExportedFile
 }
 
 /**
@@ -61,13 +66,12 @@ class DownloadFolder @Inject constructor(
         docId.substringAfter(':', docId).ifEmpty { DocumentFile.fromTreeUri(context, tree)?.name }
     }
 
-    override suspend fun export(source: File, subfolder: String, displayName: String): ExportedFile = withContext(io) {
+    override suspend fun export(source: File, playlist: String?, displayName: String): ExportedFile = withContext(io) {
         val tree = treeUri() ?: throw FolderAccessLostException("no download folder")
         val root = usableRoot(tree) ?: throw FolderAccessLostException("no access to $tree")
         var created: DocumentFile? = null
         try {
-            val dir = root.findFile(subfolder)?.takeIf { it.isDirectory } ?: root.createDirectory(subfolder)
-                ?: throw FolderAccessLostException("cannot create $subfolder")
+            val dir = if (playlist == null) root else playlistFolder(tree, root, playlist)
             val extension = displayName.substringAfterLast('.', "")
             // The mime type must match the extension, or the provider appends another extension.
             val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: "application/octet-stream"
@@ -88,6 +92,21 @@ class DownloadFolder @Inject constructor(
         }
     }
 
+    /**
+     * The folder of [playlist], matched ignoring case (FAT/exFAT are case-insensitive), or a new one. Locked, so
+     * two downloads finishing into a new playlist at once don't make "Name" and "Name (1)".
+     */
+    private suspend fun playlistFolder(tree: Uri, root: DocumentFile, playlist: String): DocumentFile = folderLock.withLock {
+        val existing = resolver.documentChildren(tree, DocumentsContract.getTreeDocumentId(tree))
+            .firstOrNull { it.isDirectory && it.name.equals(playlist, ignoreCase = true) }
+        existing?.let { DocumentFile.fromTreeUri(context, DocumentsContract.buildDocumentUriUsingTree(tree, it.documentId)) }
+            ?: root.createDirectory(playlist)
+            ?: throw FolderAccessLostException("cannot create $playlist")
+    }
+
+    /** Held while playlist folders are looked up and created, by exports and by [DownloadLibrary]. */
+    internal val folderLock = Mutex()
+
     /** Whether [uri] (an exported document) still exists. */
     suspend fun exists(uri: Uri): Boolean = withContext(io) {
         runCatching { DocumentFile.fromSingleUri(context, uri)?.exists() == true }.getOrDefault(false)
@@ -104,7 +123,7 @@ class DownloadFolder @Inject constructor(
             resolver.persistedUriPermissions.any { it.isReadPermission && text.startsWith(it.uri.toString()) }
     }
 
-    private fun usableRoot(tree: Uri): DocumentFile? {
+    internal fun usableRoot(tree: Uri): DocumentFile? {
         val granted = resolver.persistedUriPermissions.any { it.uri == tree && it.isReadPermission && it.isWritePermission }
         if (!granted) return null
         return runCatching { DocumentFile.fromTreeUri(context, tree) }.getOrNull()?.takeIf { it.exists() && it.canWrite() }

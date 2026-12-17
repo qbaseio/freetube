@@ -4,6 +4,7 @@ import androidx.room.testing.MigrationTestHelper
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -19,7 +20,7 @@ class MigrationTest {
         helper.createDatabase(DB, 1).use { db ->
             db.execSQL("INSERT INTO search_history (`query`, last_used_at) VALUES ('kotlin', 1)")
         }
-        helper.runMigrationsAndValidate(DB, 3, true).use { db ->
+        helper.runMigrationsAndValidate(DB, LATEST, true).use { db ->
             db.query("SELECT COUNT(*) FROM search_history").use { c ->
                 c.moveToFirst()
                 assertEquals(1, c.getInt(0))
@@ -36,7 +37,7 @@ class MigrationTest {
                     "VALUES ('id', 't', 'c', 'VIDEO', '{}', 'COMPLETED', 0, 0, 1, 1, 1)",
             )
         }
-        helper.runMigrationsAndValidate(DB, 3, true).use { db ->
+        helper.runMigrationsAndValidate(DB, LATEST, true).use { db ->
             db.query("SELECT COUNT(*) FROM downloads").use { c ->
                 c.moveToFirst()
                 assertEquals(1, c.getInt(0))
@@ -44,7 +45,25 @@ class MigrationTest {
         }
     }
 
+    @Test
+    fun migratesFromVersion3ToUnsortedDownloads() {
+        helper.createDatabase(DB, 3).use { db ->
+            db.execSQL(
+                "INSERT INTO downloads (video_id, title, channel, kind, spec_json, status, video_bytes_done, " +
+                    "audio_bytes_done, process_progress, retry_count, created_at, updated_at) " +
+                    "VALUES ('id', 't', 'c', 'AUDIO', '{}', 'COMPLETED', 0, 0, 1, 0, 1, 1)",
+            )
+        }
+        helper.runMigrationsAndValidate(DB, LATEST, true).use { db ->
+            db.query("SELECT playlist FROM downloads").use { c ->
+                c.moveToFirst()
+                assertTrue(c.isNull(0)) // existing downloads are Unsorted
+            }
+        }
+    }
+
     private companion object {
         const val DB = "migration-test"
+        const val LATEST = 4
     }
 }

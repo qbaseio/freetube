@@ -18,11 +18,12 @@ import androidx.room.RoomDatabase
         LocalPlaylistEntity::class,
         LocalPlaylistItemEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2), // M4: downloads table
         AutoMigration(from = 2, to = 3), // M5: library tables
+        AutoMigration(from = 3, to = 4), // M9: downloads.playlist
     ],
 )
 abstract class AppDatabase : RoomDatabase() {

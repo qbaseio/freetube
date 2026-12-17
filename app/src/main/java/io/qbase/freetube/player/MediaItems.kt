@@ -23,6 +23,14 @@ object MediaItems {
 
     fun isPlaceholder(item: MediaItem): Boolean = item.localConfiguration?.uri?.scheme == SCHEME
 
+    private const val FILE_ID_PREFIX = "file:"
+
+    /** The media id of a downloaded file whose name holds no video id (DESIGN.md §6.8). */
+    fun fileMediaId(documentId: String) = "$FILE_ID_PREFIX$documentId"
+
+    /** Whether [mediaId] stands for a YouTube video; false for a file without a video id (no history, segments or related). */
+    fun isVideoId(mediaId: String?): Boolean = !mediaId.isNullOrEmpty() && !mediaId.startsWith(FILE_ID_PREFIX)
+
     /** An item for a controller to send: id and metadata only. */
     fun of(video: VideoSummary): MediaItem =
         MediaItem.Builder().setMediaId(video.id).setMediaMetadata(metadata(video)).build()

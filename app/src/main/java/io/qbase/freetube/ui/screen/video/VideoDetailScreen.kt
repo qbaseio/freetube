@@ -155,12 +155,16 @@ fun VideoDetailScreen(
             onDismiss = { explainFolder = false },
         )
     }
+    val saveTarget by viewModel.saveTarget.collectAsStateWithLifecycle()
+    LaunchedEffect(showSheet) { if (showSheet) viewModel.onDownloadSheetOpened() }
     if (showSheet && loaded != null) {
         DownloadSheet(
             videoOptions = loaded.videoDownloads,
             audioOptions = loaded.audioDownloads,
             defaultVideo = loaded.defaultVideoDownload,
             defaultAudio = loaded.defaultAudioDownload,
+            saveTo = saveTarget,
+            onSaveTo = viewModel::selectSavePlaylist,
             onVideo = {
                 showSheet = false
                 askNotifications()
