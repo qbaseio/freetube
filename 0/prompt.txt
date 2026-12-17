@@ -1,0 +1,25 @@
+go back to bug/play-failed and debug the play failure. I attached the error logs happen when the issue happen
+
+---
+
+I created the branch buf/play-failed from feature/logging. please continue the work
+
+---
+
+1. The rest of the logs attached. 
+2. The phone is android emulator Medium_Phone_API_37.0
+3. It failed on any video
+
+---
+
+<task-notification>
+<task-id>bb119393l</task-id>
+<tool-use-id>toolu_01Mef9inW7GN6SwcXwvGkqPv</tool-use-id>
+<output-file>/tmp/claude-1000/-home-claude-projects-et-freetube/aee61d12-9e38-4ac5-8534-1379d2d2a16e/tasks/bb119393l.output</output-file>
+<status>completed</status>
+<summary>Background command "~/Android/Sdk/emulator/emulator -avd api37 -no-window -no-audio -no-snapshot-save -gpu swiftshader_indirect" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+yes, commit the changes
