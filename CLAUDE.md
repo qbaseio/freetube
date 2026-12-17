@@ -70,6 +70,7 @@ Kotlin, coroutines/Flow · Jetpack Compose + Material 3 · Navigation Compose ·
 ## Conventions
 
 - One screen = `XxxScreen.kt` (stateless composables + a stateful entry point) + `XxxViewModel.kt`.
+- To see why a screen shows an error, run `adb logcat -s FreeTube`: `toAppError()` logs the original exception (DESIGN.md §5.3).
 - Repositories return `Outcome<T>` (`Success` / `Failure(AppError)`, in `core/model/AppError.kt`). Map exceptions with `Throwable.toAppError()` and rethrow `CancellationException`. No raw exceptions in UI state.
 - Navigation uses type-safe `@Serializable` routes in `ui/navigation/FreeTubeNavHost.kt`. Each bottom tab is a nested graph with its own back stack; register browse pages (video, channel, playlist) through `browseDestinations()` so they exist in every browsing tab. When re-selecting a tab, pop to the tab's **start route**, never to its graph: popping to the graph removes the start screen and breaks saving back stacks.
 - Browse screens open other pages through `BrowseActions` (`ui/components/ListItems.kt`), not through the NavController directly.
