@@ -25,7 +25,7 @@ fun Throwable.toAppError(): AppError {
         is AgeRestrictedContentException -> AppError.AgeRestricted
         is GeographicRestrictionException, is UnsupportedContentInCountryException -> AppError.GeoBlocked
         is ReCaptchaException, is SignInConfirmNotBotException -> AppError.BotCheck
-        is ContentNotAvailableException -> AppError.Unavailable(message)
+        is ContentNotAvailableException -> if (isAgeGate(message)) AppError.AgeRestricted else AppError.Unavailable(message)
         is ContentNotSupportedException -> AppError.Unavailable(message)
         is ExtractionException -> AppError.ExtractionBroken(message)
         is IOException -> AppError.Network
@@ -38,6 +38,17 @@ fun Throwable.toAppError(): AppError {
     }
     return error
 }
+
+/**
+ * NewPipe throws [AgeRestrictedContentException] only for some of YouTube's age gates; others, such as
+ * `LOGIN_REQUIRED: "Sign in to confirm your age"`, come as a plain [ContentNotAvailableException]. The status
+ * alone isn't enough (private videos are `LOGIN_REQUIRED` too), so this matches YouTube's wording. The reason
+ * is in the app's language, so in other languages these still show as unavailable.
+ */
+internal fun isAgeGate(message: String?): Boolean =
+    message != null && AGE_GATE_PHRASES.any { message.contains(it, ignoreCase = true) }
+
+private val AGE_GATE_PHRASES = listOf("confirm your age", "age-restricted", "inappropriate for some users")
 
 /**
  * java.util.logging rather than android.util.Log: Android forwards it to logcat with the logger name as the

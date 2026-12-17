@@ -48,4 +48,19 @@ class ExtractorErrorsTest {
             errorLog.removeHandler(handler)
         }
     }
+
+    @Test
+    fun `age gates that NewPipe reports as unavailable`() {
+        assertEquals(
+            AppError.AgeRestricted,
+            ContentNotAvailableException("Got error LOGIN_REQUIRED: \"Sign in to confirm your age\"").toAppError(),
+        )
+        assertEquals(
+            AppError.AgeRestricted,
+            ContentNotAvailableException("Got error: \"This video may be inappropriate for some users.\"").toAppError(),
+        )
+        // Same status, not an age gate.
+        val private = ContentNotAvailableException("Got error LOGIN_REQUIRED: \"This video is private\"")
+        assertEquals(AppError.Unavailable(private.message), private.toAppError())
+    }
 }

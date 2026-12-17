@@ -187,6 +187,8 @@ Map extractor exceptions to typed errors: `AgeRestricted`, `GeoBlocked`, `Unavai
 
 `toAppError()` logs the original exception, since the UI only shows the error kind: `ExtractionBroken` with its stack trace, other kinds as one line, network errors not at all. It logs through `java.util.logging` (logger `FreeTube`), which Android forwards to logcat and which also works in JVM unit tests. Read it with `adb logcat -s FreeTube`.
 
+NewPipe throws `AgeRestrictedContentException` for only some of YouTube's age gates; others (for example `LOGIN_REQUIRED: "Sign in to confirm your age"`) arrive as a plain `ContentNotAvailableException`. `isAgeGate()` maps those to `AgeRestricted` by YouTube's English wording (the status alone also covers private videos). YouTube words the reason in the app's language, so in other languages these still show as unavailable.
+
 The player shows the same messages (M6). A video that fails to resolve in the service throws `ResolveException`, whose message carries the error kind as a code (`PlaybackErrors`): a `PlaybackException` reaches controllers as a bundle that keeps only its cause's class name and message, so the typed error can't travel otherwise.
 
 ---
