@@ -17,6 +17,7 @@ import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.util.EventLogger
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
@@ -26,6 +27,8 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import dagger.hilt.android.AndroidEntryPoint
 import io.qbase.freetube.MainActivity
+import io.qbase.freetube.core.logging.appLog
+import io.qbase.freetube.core.logging.redactStreamUrls
 import io.qbase.freetube.core.model.Outcome
 import io.qbase.freetube.data.prefs.BackgroundMode
 import io.qbase.freetube.data.prefs.Settings
@@ -74,6 +77,7 @@ class PlaybackService : MediaSessionService() {
     private var sleepJob: Job? = null
     private var autoplayJob: Job? = null
     private lateinit var skipper: SegmentSkipper
+    private var eventLogger: EventLogger? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -106,6 +110,7 @@ class PlaybackService : MediaSessionService() {
             settingsRepository.settings.collect {
                 settings = it
                 skipper.onSettings(it)
+                applyLogging(it.loggingEnabled)
             }
         }
         // Watch history: the position is saved every few seconds while playing, and on pause.
@@ -244,15 +249,36 @@ class PlaybackService : MediaSessionService() {
 
         override fun onPlayerError(error: PlaybackException) {
             val item = player.currentMediaItem ?: return
+            val status = error.httpStatus()
+            appLog.warning(
+                redactStreamUrls(
+                    "Playback error on ${item.mediaId}: ${error.errorCodeName}" +
+                        (status?.let { " (HTTP $it)" } ?: "") + ": ${error.cause ?: error.message}",
+                ),
+            )
             when {
-                error.httpStatus() in EXPIRED_URL_STATUSES && forbiddenRetries.onForbidden(item.mediaId) ->
+                status in EXPIRED_URL_STATUSES && forbiddenRetries.onForbidden(item.mediaId) -> {
+                    appLog.info("HTTP $status on ${item.mediaId}: resolving its streams again")
                     refreshExpiredItem(item)
+                }
                 // A queued video that can't be played (removed, private, …): go on with the queue.
                 error.isResolveFailure() && player.hasNextMediaItem() -> {
+                    appLog.info("Skipping ${item.mediaId}: it can't be resolved")
                     player.seekToNextMediaItem()
                     player.prepare()
                 }
             }
+        }
+    }
+
+    /** Media3's `EventLogger` logs player events only while in-app logging is on (DESIGN.md §15.2): it is verbose. */
+    private fun applyLogging(enabled: Boolean) {
+        val current = eventLogger
+        if (enabled && current == null) {
+            eventLogger = EventLogger().also(player::addAnalyticsListener)
+        } else if (!enabled && current != null) {
+            player.removeAnalyticsListener(current)
+            eventLogger = null
         }
     }
 

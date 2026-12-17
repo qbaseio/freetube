@@ -1,5 +1,7 @@
 package io.qbase.freetube.download
 
+import io.qbase.freetube.core.logging.appLog
+import io.qbase.freetube.core.logging.redactStreamUrls
 import io.qbase.freetube.core.model.AppError
 import io.qbase.freetube.core.model.Outcome
 import io.qbase.freetube.core.model.VideoDetail
@@ -72,6 +74,7 @@ class DownloadEngine(
                 DownloadFileNames.fileName(download.title, download.videoId, output.extension),
             )
             dao.setCompleted(id, exported.uri, exported.name, exported.size, clock())
+            appLog.info("Download $id: completed")
             dir.deleteRecursively()
             DownloadResult.Completed(download.title, exported.name)
         } catch (e: CancellationException) {
@@ -83,6 +86,7 @@ class DownloadEngine(
         } catch (_: FolderAccessLostException) {
             fail(download, DownloadError.FOLDER_ACCESS_LOST, null) // the processed file stays for a later export
         } catch (e: FfmpegException) {
+            appLog.warning("Download $id: ffmpeg exited with ${e.exitCode}:\n${e.stderrTail}")
             fail(download, DownloadError.PROCESSING, e.message)
         } catch (e: IOException) {
             if (e.isNoSpace()) return fail(download, DownloadError.STORAGE_FULL, e.message)
@@ -265,9 +269,13 @@ class DownloadEngine(
         return File(dir, marker.readText().trim()).takeIf { it.exists() }
     }
 
-    private suspend fun setStatus(id: Long, status: DownloadStatus) = dao.setStatusIfRunning(id, status, null, null, clock())
+    private suspend fun setStatus(id: Long, status: DownloadStatus) {
+        appLog.info("Download $id: $status")
+        dao.setStatusIfRunning(id, status, null, null, clock())
+    }
 
     private suspend fun fail(download: DownloadEntity, error: DownloadError, message: String?): DownloadResult {
+        appLog.warning(redactStreamUrls("Download ${download.id} (${download.videoId}) failed: $error${message?.let { ": $it" }.orEmpty()}"))
         dao.setStatusIfRunning(download.id, DownloadStatus.FAILED, error, message, clock())
         return DownloadResult.Failed(download.title, error)
     }
@@ -275,6 +283,7 @@ class DownloadEngine(
     private suspend fun retry(download: DownloadEntity, e: IOException): DownloadResult {
         val attempts = (dao.get(download.id)?.retryCount ?: 0) + 1
         if (attempts > MAX_RETRIES) return fail(download, DownloadError.NETWORK, e.message)
+        appLog.info(redactStreamUrls("Download ${download.id}: waiting for the network (attempt $attempts): ${e.message}"))
         dao.incrementRetries(download.id)
         dao.setStatusIfRunning(download.id, DownloadStatus.WAITING_FOR_NETWORK, null, e.message, clock())
         return DownloadResult.Retry

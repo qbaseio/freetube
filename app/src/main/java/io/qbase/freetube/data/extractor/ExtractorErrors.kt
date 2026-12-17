@@ -1,5 +1,7 @@
 package io.qbase.freetube.data.extractor
 
+import io.qbase.freetube.core.logging.appLog
+import io.qbase.freetube.core.logging.redactStreamUrls
 import io.qbase.freetube.core.model.AppError
 import org.schabi.newpipe.extractor.exceptions.AgeRestrictedContentException
 import org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException
@@ -11,7 +13,6 @@ import org.schabi.newpipe.extractor.exceptions.SignInConfirmNotBotException
 import org.schabi.newpipe.extractor.exceptions.UnsupportedContentInCountryException
 import java.io.IOException
 import java.util.logging.Level
-import java.util.logging.Logger
 
 /**
  * Maps extractor and network exceptions to [AppError]. Specific types are checked before their supertypes.
@@ -32,9 +33,9 @@ fun Throwable.toAppError(): AppError {
         else -> AppError.ExtractionBroken(message ?: this::class.simpleName)
     }
     when (error) {
-        is AppError.ExtractionBroken -> errorLog.log(Level.WARNING, "Extraction failed", this)
+        is AppError.ExtractionBroken -> appLog.log(Level.WARNING, "Extraction failed", this)
         AppError.Network -> Unit
-        else -> errorLog.info("$error: ${this::class.java.name}: $message")
+        else -> appLog.info(redactStreamUrls("$error: ${this::class.java.name}: $message"))
     }
     return error
 }
@@ -49,9 +50,3 @@ internal fun isAgeGate(message: String?): Boolean =
     message != null && AGE_GATE_PHRASES.any { message.contains(it, ignoreCase = true) }
 
 private val AGE_GATE_PHRASES = listOf("confirm your age", "age-restricted", "inappropriate for some users")
-
-/**
- * java.util.logging rather than android.util.Log: Android forwards it to logcat with the logger name as the
- * tag, and it also works in JVM unit tests, which call this mapping.
- */
-internal val errorLog: Logger = Logger.getLogger("FreeTube")

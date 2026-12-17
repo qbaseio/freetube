@@ -54,11 +54,14 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
                 onDispose {}
             }
+            val loggingFlow = remember { settingsRepository.settings.map { it.loggingEnabled } }
+            val logging by loggingFlow.collectAsStateWithLifecycle(initialValue = null)
             FreeTubeTheme(darkTheme = dark) {
                 FreeTubeNavHost(
                     playerConnection,
                     openDownloadsRequest = openDownloadsRequest,
                     openLinkRequest = openLinkRequest,
+                    showLoggingTab = logging,
                 )
             }
         }

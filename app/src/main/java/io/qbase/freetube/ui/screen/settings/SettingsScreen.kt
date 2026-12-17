@@ -252,6 +252,16 @@ fun SettingsScreen(onBack: () -> Unit, onOpenLicenses: () -> Unit, viewModel: Se
                 }
             }
 
+            item { Section(R.string.settings_section_diagnostics) }
+            item {
+                SwitchSetting(
+                    title = stringResource(R.string.settings_logging),
+                    summary = stringResource(R.string.settings_logging_summary),
+                    checked = s.loggingEnabled,
+                    onChange = { v -> update { it.copy(loggingEnabled = v) } },
+                )
+            }
+
             item { Section(R.string.settings_section_about) }
             item {
                 ListItem(

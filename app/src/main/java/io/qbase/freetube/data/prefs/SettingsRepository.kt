@@ -47,6 +47,7 @@ class SettingsRepository @Inject constructor(
         val sponsorBlockActions = stringPreferencesKey("sponsorblock.categoryActions")
         val sponsorBlockServer = stringPreferencesKey("sponsorblock.server")
         val theme = stringPreferencesKey("ui.theme")
+        val loggingEnabled = booleanPreferencesKey("debug.loggingEnabled")
     }
 
     private fun Preferences.toSettings(): Settings {
@@ -69,6 +70,7 @@ class SettingsRepository @Inject constructor(
             sponsorBlockActions = decodeSegmentActions(this[Keys.sponsorBlockActions]),
             sponsorBlockServer = this[Keys.sponsorBlockServer] ?: d.sponsorBlockServer,
             theme = enumOrDefault(this[Keys.theme], d.theme),
+            loggingEnabled = this[Keys.loggingEnabled] ?: d.loggingEnabled,
         )
     }
 
@@ -90,6 +92,7 @@ class SettingsRepository @Inject constructor(
         this[Keys.sponsorBlockActions] = encodeSegmentActions(s.sponsorBlockActions)
         this[Keys.sponsorBlockServer] = s.sponsorBlockServer
         this[Keys.theme] = s.theme.name
+        this[Keys.loggingEnabled] = s.loggingEnabled
     }
 
     private inline fun <reified E : Enum<E>> enumOrDefault(name: String?, default: E): E =

@@ -1,5 +1,7 @@
 package io.qbase.freetube.data.extractor
 
+import io.qbase.freetube.core.logging.appLog
+
 import io.qbase.freetube.core.model.AppError
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
@@ -33,7 +35,7 @@ class ExtractorErrorsTest {
             override fun flush() = Unit
             override fun close() = Unit
         }
-        errorLog.addHandler(handler)
+        appLog.addHandler(handler)
         try {
             val broken = ParsingException("could not get kiosk")
             broken.toAppError()
@@ -45,7 +47,7 @@ class ExtractorErrorsTest {
             assertSame(broken, records[0].thrown)
             assertTrue(records[1].message.contains("removed"))
         } finally {
-            errorLog.removeHandler(handler)
+            appLog.removeHandler(handler)
         }
     }
 
