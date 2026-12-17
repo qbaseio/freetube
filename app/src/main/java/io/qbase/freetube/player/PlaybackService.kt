@@ -33,6 +33,7 @@ import io.qbase.freetube.data.prefs.SettingsRepository
 import io.qbase.freetube.data.extractor.YoutubeLinks
 import io.qbase.freetube.data.repository.HistoryRepository
 import io.qbase.freetube.data.repository.VideoRepository
+import io.qbase.freetube.data.sponsorblock.SponsorBlockRepository
 import io.qbase.freetube.download.storage.DownloadFolder
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
@@ -56,6 +57,7 @@ class PlaybackService : MediaSessionService() {
     @Inject lateinit var downloadFolder: DownloadFolder
     @Inject lateinit var history: HistoryRepository
     @Inject lateinit var videos: VideoRepository
+    @Inject lateinit var sponsorBlock: SponsorBlockRepository
 
     private val scope = MainScope()
     private var session: MediaSession? = null
@@ -71,6 +73,7 @@ class PlaybackService : MediaSessionService() {
     private var sleepTimer: SleepTimer = SleepTimer.Off
     private var sleepJob: Job? = null
     private var autoplayJob: Job? = null
+    private lateinit var skipper: SegmentSkipper
 
     override fun onCreate() {
         super.onCreate()
@@ -98,7 +101,13 @@ class PlaybackService : MediaSessionService() {
             )
             .build()
 
-        scope.launch { settingsRepository.settings.collect { settings = it } }
+        skipper = SegmentSkipper(player, scope, sponsorBlock, onChanged = ::publishExtras)
+        scope.launch {
+            settingsRepository.settings.collect {
+                settings = it
+                skipper.onSettings(it)
+            }
+        }
         // Watch history: the position is saved every few seconds while playing, and on pause.
         scope.launch {
             while (true) {
@@ -119,6 +128,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         ProcessLifecycleOwner.get().lifecycle.removeObserver(appVisibility)
+        skipper.release()
         scope.cancel()
         session?.run {
             player.release()
@@ -134,7 +144,10 @@ class PlaybackService : MediaSessionService() {
             // Only the app itself sets the sleep timer.
             if (controller.packageName == packageName) {
                 builder.setAvailableSessionCommands(
-                    MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon().add(SleepTimer.COMMAND).build(),
+                    MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
+                        .add(SleepTimer.COMMAND)
+                        .add(SegmentExtras.UNDO_SKIP)
+                        .build(),
                 )
             }
             return builder.build()
@@ -146,6 +159,10 @@ class PlaybackService : MediaSessionService() {
             customCommand: SessionCommand,
             args: Bundle,
         ): ListenableFuture<SessionResult> {
+            if (customCommand.customAction == SegmentExtras.ACTION_UNDO_SKIP) {
+                skipper.undoLastSkip()
+                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+            }
             if (customCommand.customAction != SleepTimer.ACTION) {
                 return Futures.immediateFuture(SessionResult(SessionError.ERROR_NOT_SUPPORTED))
             }
@@ -184,6 +201,7 @@ class PlaybackService : MediaSessionService() {
     private val playerListener = object : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             refreshedAfterForbidden.clear()
+            skipper.reload()
             // Queued items are resolved only now, so their plan isn't known yet: reset quality for every item.
             applyDefaultQuality()
             val previous = historyItem
@@ -248,7 +266,14 @@ class PlaybackService : MediaSessionService() {
                 setSleepTimer(SleepTimer.Off)
             }
         }
-        session?.setSessionExtras(timer.toExtras())
+        publishExtras()
+    }
+
+    /** Sleep timer and SponsorBlock state for controllers. */
+    private fun publishExtras() {
+        val extras = sleepTimer.toExtras()
+        SegmentExtras.put(extras, skipper.mediaId, skipper.segments, skipper.lastSkip)
+        session?.setSessionExtras(extras)
     }
 
     /**

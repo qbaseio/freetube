@@ -1,5 +1,9 @@
 package io.qbase.freetube.data.prefs
 
+import io.qbase.freetube.core.model.SegmentAction
+import io.qbase.freetube.core.model.SegmentCategory
+import io.qbase.freetube.core.model.SponsorBlockDefaults
+
 /** User settings. Keys and defaults follow docs/DESIGN.md §10. */
 data class Settings(
     val defaultQualityWifi: Int = 1080,
@@ -17,6 +21,10 @@ data class Settings(
     val downloadEmbedThumbnail: Boolean = true,
     val downloadEmbedMetadata: Boolean = true,
     val sponsorBlockEnabled: Boolean = false,
+    /** What to do with each SponsorBlock category (DESIGN.md §14.3). */
+    val sponsorBlockActions: Map<SegmentCategory, SegmentAction> = SponsorBlockDefaults.ACTIONS,
+    /** SponsorBlock server, replaceable by a self-hosted mirror. */
+    val sponsorBlockServer: String = SponsorBlockDefaults.SERVER,
     val theme: ThemeMode = ThemeMode.SYSTEM,
 )
 
@@ -38,3 +46,17 @@ enum class AudioDownloadFormat {
 }
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
+
+/** Stored as `sponsor=AUTO_SKIP,intro=SHOW_BUTTON,…`; missing or unknown entries take the default. */
+fun encodeSegmentActions(actions: Map<SegmentCategory, SegmentAction>): String =
+    actions.entries.sortedBy { it.key.ordinal }.joinToString(",") { "${it.key.apiName}=${it.value.name}" }
+
+fun decodeSegmentActions(stored: String?): Map<SegmentCategory, SegmentAction> {
+    val parsed = stored.orEmpty().split(',').mapNotNull { entry ->
+        val (name, action) = entry.split('=').takeIf { it.size == 2 } ?: return@mapNotNull null
+        val category = SegmentCategory.fromApi(name) ?: return@mapNotNull null
+        val value = SegmentAction.entries.firstOrNull { it.name == action } ?: return@mapNotNull null
+        category to value
+    }.toMap()
+    return SponsorBlockDefaults.ACTIONS + parsed
+}

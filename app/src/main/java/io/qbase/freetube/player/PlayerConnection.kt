@@ -16,6 +16,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import dagger.hilt.android.qualifiers.ApplicationContext
+import io.qbase.freetube.core.model.PlannedSegment
 import io.qbase.freetube.core.model.VideoSummary
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -42,10 +43,24 @@ class PlayerConnection @Inject constructor(
     /** The service's sleep timer, from its session extras. */
     val sleepTimer: StateFlow<SleepTimer> = _sleepTimer.asStateFlow()
 
+    private val _segments = MutableStateFlow<Pair<String?, List<PlannedSegment>>>(null to emptyList())
+
+    /** SponsorBlock segments of the current item, with that item's media id (DESIGN.md §14.2). */
+    val segments: StateFlow<Pair<String?, List<PlannedSegment>>> = _segments.asStateFlow()
+
+    private val _lastSkip = MutableStateFlow<SkipEvent?>(null)
+
+    /** The last automatic skip, for "Skipped sponsor · Undo". */
+    val lastSkip: StateFlow<SkipEvent?> = _lastSkip.asStateFlow()
+
     private val listener = object : MediaController.Listener {
-        override fun onExtrasChanged(controller: MediaController, extras: Bundle) {
-            _sleepTimer.value = SleepTimer.fromExtras(extras)
-        }
+        override fun onExtrasChanged(controller: MediaController, extras: Bundle) = readExtras(extras)
+    }
+
+    private fun readExtras(extras: Bundle) {
+        _sleepTimer.value = SleepTimer.fromExtras(extras)
+        _segments.value = SegmentExtras.segments(extras)
+        _lastSkip.value = SegmentExtras.lastSkip(extras)
     }
 
     /** A play request made before the controller connected. */
@@ -61,7 +76,7 @@ class PlayerConnection @Inject constructor(
             if (future !== f) return@addListener
             val controller = runCatching { f.get() }.getOrNull() ?: return@addListener
             _controller.value = controller
-            _sleepTimer.value = SleepTimer.fromExtras(controller.sessionExtras)
+            readExtras(controller.sessionExtras)
             pending?.let { (video, start) -> play(video, start) }
             pending = null
         }, ContextCompat.getMainExecutor(context))
@@ -161,6 +176,11 @@ class PlayerConnection @Inject constructor(
     /** Minutes from now, [SleepTimer.END_OF_VIDEO], or 0 to cancel. */
     fun setSleepTimer(minutes: Int) {
         _controller.value?.sendCustomCommand(SleepTimer.COMMAND, SleepTimer.args(minutes))
+    }
+
+    /** Replays the segment that was just skipped automatically. */
+    fun undoSkip() {
+        _controller.value?.sendCustomCommand(SegmentExtras.UNDO_SKIP, Bundle.EMPTY)
     }
 
     /** Stops playback and clears the queue (the mini player's close button). */

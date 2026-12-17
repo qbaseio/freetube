@@ -61,6 +61,7 @@ import io.qbase.freetube.ui.components.FullScreenLoading
 import io.qbase.freetube.ui.components.SubscribeButton
 import io.qbase.freetube.ui.components.VideoRow
 import io.qbase.freetube.player.SleepTimer
+import io.qbase.freetube.core.model.PlannedSegment
 import androidx.compose.ui.graphics.toAndroidRectF
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -92,6 +93,9 @@ fun VideoDetailScreen(
         loaded != null
     val fullscreen = rememberFullscreen(enabled = playingHere)
     val sleepTimer by viewModel.sleepTimer.collectAsStateWithLifecycle()
+    val (segmentsFor, allSegments) = viewModel.segments.collectAsStateWithLifecycle().value
+    // Only this video's segments (the extras may still describe the previous item for a moment).
+    val segments = if (playingHere && segmentsFor == loaded?.detail?.summary?.id) allSegments else emptyList()
     val inPip = rememberIsInPip()
     var playerBounds by remember { mutableStateOf<android.graphics.Rect?>(null) }
     controller?.let { player ->
@@ -116,6 +120,7 @@ fun VideoDetailScreen(
             sleepTimer = sleepTimer,
             onSetSleepTimer = viewModel::setSleepTimer,
             isInPip = inPip,
+            segments = segments,
         )
         return
     }
@@ -204,6 +209,7 @@ fun VideoDetailScreen(
                             sleepTimer = sleepTimer,
                             onSetSleepTimer = viewModel::setSleepTimer,
                             onBounds = { playerBounds = it },
+                            segments = segments,
                         )
                     },
                 )
@@ -315,6 +321,7 @@ private fun PlayerArea(
     sleepTimer: SleepTimer,
     onSetSleepTimer: (Int) -> Unit,
     onBounds: (android.graphics.Rect) -> Unit,
+    segments: List<PlannedSegment>,
 ) {
     val modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)
         .onGloballyPositioned { onBounds(it.boundsInWindow().toAndroidRectF().toRect()) }
@@ -326,6 +333,7 @@ private fun PlayerArea(
             modifier = modifier,
             sleepTimer = sleepTimer,
             onSetSleepTimer = onSetSleepTimer,
+            segments = segments,
         )
         return
     }

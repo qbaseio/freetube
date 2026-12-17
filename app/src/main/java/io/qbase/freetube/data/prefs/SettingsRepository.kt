@@ -44,6 +44,8 @@ class SettingsRepository @Inject constructor(
         val embedThumbnail = booleanPreferencesKey("download.embedThumbnail")
         val embedMetadata = booleanPreferencesKey("download.embedMetadata")
         val sponsorBlockEnabled = booleanPreferencesKey("sponsorblock.enabled")
+        val sponsorBlockActions = stringPreferencesKey("sponsorblock.categoryActions")
+        val sponsorBlockServer = stringPreferencesKey("sponsorblock.server")
         val theme = stringPreferencesKey("ui.theme")
     }
 
@@ -64,6 +66,8 @@ class SettingsRepository @Inject constructor(
             downloadEmbedThumbnail = this[Keys.embedThumbnail] ?: d.downloadEmbedThumbnail,
             downloadEmbedMetadata = this[Keys.embedMetadata] ?: d.downloadEmbedMetadata,
             sponsorBlockEnabled = this[Keys.sponsorBlockEnabled] ?: d.sponsorBlockEnabled,
+            sponsorBlockActions = decodeSegmentActions(this[Keys.sponsorBlockActions]),
+            sponsorBlockServer = this[Keys.sponsorBlockServer] ?: d.sponsorBlockServer,
             theme = enumOrDefault(this[Keys.theme], d.theme),
         )
     }
@@ -83,6 +87,8 @@ class SettingsRepository @Inject constructor(
         this[Keys.embedThumbnail] = s.downloadEmbedThumbnail
         this[Keys.embedMetadata] = s.downloadEmbedMetadata
         this[Keys.sponsorBlockEnabled] = s.sponsorBlockEnabled
+        this[Keys.sponsorBlockActions] = encodeSegmentActions(s.sponsorBlockActions)
+        this[Keys.sponsorBlockServer] = s.sponsorBlockServer
         this[Keys.theme] = s.theme.name
     }
 

@@ -47,6 +47,8 @@ val OPEN_SOURCE_COMPONENTS = listOf(
     OpenSourceComponent("nanojson", "Apache-2.0", "https://github.com/TeamNewPipe/nanojson"),
     OpenSourceComponent("JSR-305 annotations", "BSD-3-Clause", "https://github.com/amaembo/jsr-305"),
     OpenSourceComponent("Material Symbols icons", "Apache-2.0", "https://fonts.google.com/icons"),
+    // Not in the APK: fetched at runtime when SponsorBlock is on. Its license requires this credit.
+    OpenSourceComponent("SponsorBlock segment data, by Ajay Ramachandran and contributors", "CC BY-NC-SA 4.0", "https://sponsor.ajay.app"),
 )
 
 private const val APP_LICENSE_URL = "https://www.gnu.org/licenses/gpl-3.0.html"

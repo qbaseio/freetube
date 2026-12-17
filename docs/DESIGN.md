@@ -470,7 +470,8 @@ No storage permission goes in the manifest: access to the download folder is gra
 | `download.wifiOnly` | false |
 | `download.embedThumbnail` / `embedMetadata` | true / true |
 | `sponsorblock.enabled` | false (opt-in, M7) |
-| `sponsorblock.categoryActions` | sponsor=AUTO_SKIP, selfpromo/interaction/intro/outro=SHOW_BUTTON, others=OFF |
+| `sponsorblock.categoryActions` | sponsor=AUTO_SKIP, selfpromo/interaction/intro/outro=SHOW_BUTTON, others=OFF (stored as `sponsor=AUTO_SKIP,…`; missing entries take the default) |
+| `sponsorblock.server` | `https://sponsor.ajay.app` |
 | `ui.theme` | SYSTEM |
 
 ---
@@ -495,7 +496,7 @@ No storage permission goes in the manifest: access to the download folder is gra
 | M4 ✅ | Downloads: UIDT job, chunked downloader, mux/transcode, folder picker + export to the user's folder, Downloads screen | Downloads 1080p MP4 and MP3 192k into the chosen folder; resumes after airplane mode; revoked folder access is reported; plays offline in background. Done 2026-12-16 on the Android 17 emulator: 1080p H.264 MP4 and MP3 192k (with cover art) checked with ffprobe; resumed from its offset within a second of airplane mode ending; a deleted folder is reported and Retry re-grants and exports the kept file; downloaded MP4 and M4A play in airplane mode with the screen off. |
 | M5 ✅ | Library: subscriptions feed, history, local playlists, queue | Subscribed channel uploads appear in Home. Done 2026-12-16 on the Android 17 emulator: subscribing to two channels filled Home's Subscriptions feed with both channels' uploads, newest first; history recorded positions and reopening a video resumed from them; local playlists created, renamed, played; queued videos were resolved only when reached, including a queue advancing with the screen off. |
 | M6 ✅ | Polish: PiP, sleep timer, share intents, settings, error states, licenses screen | Release APK built with R8; manual checklist passes. Done 2026-12-16 on the Android 17 emulator with an R8 release build (11.9 MB, from 18.8 MB): links opened and shared to the app open the video, channel or playlist; playback, search and the download sheet's defaults work; PiP entered from a playing video, with working pause/play actions; a 15-minute sleep timer paused playback on time with the screen off; auto-play continued with a related video. |
-| M7 | SponsorBlock (§14) | Sponsor segments auto-skip during playback, also with the screen off; segments shown on the seek bar. |
+| M7 ✅ | SponsorBlock (§14) | Sponsor segments auto-skip during playback, also with the screen off; segments shown on the seek bar. Done 2026-12-16 on the Android 17 emulator: a sponsor read auto-skipped with "Skipped: Sponsor · Undo", and Undo replayed it; a segment at 0:00 was skipped as the video started; with the screen off, playback jumped from a segment's start to its end; an intro showed a "Skip Intro" button; segments were drawn on the seek bar; skipping also worked in the R8 release build. |
 
 ---
 
@@ -518,28 +519,28 @@ Decisions (resolved 2026-12-16):
 
 ---
 
-## 14. SponsorBlock (roadmap, M7)
+## 14. SponsorBlock (M7)
 
 [SponsorBlock](https://sponsor.ajay.app) is a crowd-sourced database of segments in YouTube videos (sponsor reads, self-promotion, intros, outros, …). FreeTube uses it to skip those segments.
 
 ### 14.1 Fetching segments
 
 - Use the privacy-preserving endpoint: `GET https://sponsor.ajay.app/api/skipSegments/<first 4 hex chars of sha256(videoId)>?categories=[…]`. The server returns segments for every video whose hash starts with that prefix, and the app keeps only the one matching the video id. The server never learns which video is being watched.
-- Implement it in `data/sponsorblock/` (an OkHttp client plus `SponsorBlockRepository`) and map the results to the domain model `SkipSegment(startMs, endMs, category, actionType)`.
-- Fetch in parallel with `StreamInfo` when a video is resolved. A failure or timeout (2 s) just means no segments. Playback is never blocked on SponsorBlock.
-- Cache results in memory per video id for the session.
-- The server URL is configurable in settings, for self-hosted mirrors.
+- `data/sponsorblock/`: `SponsorBlockApi` (pure: `hashPrefix`, `url`, `parse`) and `SponsorBlockRepository` (OkHttp). Results map to `SkipSegment(startMs, endMs, category)` in `core/model/SponsorBlock.kt`. Only `actionType == "skip"` entries are used: `mute`, `full` (the whole video is sponsored), `poi` and `chapter` are ignored, as are categories the app doesn't know. A prefix with no segments answers 404; any error status means no segments.
+- `SegmentSkipper` fetches when an item becomes current (`onMediaItemTransition`), not as part of resolving, so playback never waits for it. A failure or a 2 s timeout just means no segments.
+- Results are cached in memory per server, video id and category set for the session.
+- The server URL is configurable in settings (https only), for self-hosted mirrors.
 
 ### 14.2 Skipping in the player
 
-- Skipping happens **inside `PlaybackService`**, not in the UI, so it works with the screen off and in the background. For each `AUTO_SKIP` segment, schedule a `PlayerMessage` at `startMs` (`player.createMessage { … seekTo(endMs) }`, delivered on the playback thread). Reschedule when the user seeks.
-- Show a short "Skipped sponsor" toast or snackbar with **Undo** when the UI is visible. With the screen off, skip silently.
-- `SHOW_BUTTON` categories show a "Skip intro"-style button in the player while the position is inside the segment.
-- Draw segments on the seek bar, colored by category.
-- Segments that end within 1 s of the video's end are ignored, so a skip never jumps straight past the end.
+- Skipping happens **inside `PlaybackService`** (`SegmentSkipper`), not in the UI, so it works with the screen off and in the background. `planSegments` (pure, tested) keeps the segments whose category isn't off, drops those under 1 s and those ending within 1 s of the video's end (a skip would jump straight past the end), and merges overlapping segments with the same action. For each `AUTO_SKIP` segment the skipper sends a `PlayerMessage` at `startMs` for that item (kept after delivery, so replaying skips again), handled on the main thread: it seeks to `endMs` if the item is still current and playback is inside the segment. Messages fire when playback reaches a position, so seeking into the middle of a segment means the user wants it and doesn't skip; a segment starting at 0:00 is skipped as the video starts.
+- The service publishes the planned segments (with their item's media id) and the last skip in the session extras (`SegmentExtras`), next to the sleep timer. While the app is visible, a skip shows "Skipped: Sponsor" with **Undo** (long duration; skips older than 3 s, from while the app was in the background, show nothing). Undo is the custom command `UNDO_SKIP`: the service seeks back and doesn't skip that segment again for this item.
+- `SHOW_BUTTON` categories show a "Skip Intro"-style button in the player while the position is inside the segment, also when the controls are hidden.
+- Segments are drawn over the seek bar's track, colored by category.
+- Defaults: sponsor auto-skips; self-promotion, interaction reminders, intros and outros show a button; previews, non-music parts and filler are off.
 
 ### 14.3 Settings and attribution
 
-- Off by default; enabled in Settings → SponsorBlock, with an action per category (auto-skip / show button / off). See §10.
-- SponsorBlock data is licensed CC BY-NC-SA 4.0: credit it in the licenses screen.
+- Off by default; enabled in Settings → SponsorBlock, with an action per category (auto-skip / show button / off) and the server. See §10.
+- SponsorBlock data is licensed CC BY-NC-SA 4.0: credited in the licenses screen.
 - Later (not M7): optionally cut sponsor segments out of downloads with ffmpeg (`-ss`/`-to` + concat demuxer), and let users submit segments.

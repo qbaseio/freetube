@@ -87,6 +87,7 @@ class VideoDetailViewModel @Inject constructor(
 
     val controller: StateFlow<MediaController?> = playerConnection.controller
     val sleepTimer: StateFlow<SleepTimer> = playerConnection.sleepTimer
+    val segments = playerConnection.segments
 
     fun setSleepTimer(minutes: Int) = playerConnection.setSleepTimer(minutes)
 

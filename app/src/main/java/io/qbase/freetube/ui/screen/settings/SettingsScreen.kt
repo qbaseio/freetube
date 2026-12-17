@@ -1,5 +1,16 @@
 package io.qbase.freetube.ui.screen.settings
 
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.input.KeyboardType
+import io.qbase.freetube.core.model.SegmentAction
+import io.qbase.freetube.core.model.SegmentCategory
+import io.qbase.freetube.core.model.SponsorBlockDefaults
+import io.qbase.freetube.ui.player.label
+import io.qbase.freetube.ui.player.labelRes
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -214,6 +225,33 @@ fun SettingsScreen(onBack: () -> Unit, onOpenLicenses: () -> Unit, viewModel: Se
                 )
             }
 
+            item { Section(R.string.settings_section_sponsorblock) }
+            item {
+                SwitchSetting(
+                    title = stringResource(R.string.settings_sponsorblock),
+                    summary = stringResource(R.string.settings_sponsorblock_summary),
+                    checked = s.sponsorBlockEnabled,
+                    onChange = { v -> update { it.copy(sponsorBlockEnabled = v) } },
+                )
+            }
+            if (s.sponsorBlockEnabled) {
+                items(SegmentCategory.entries, key = { "sb-${it.name}" }) { category ->
+                    ChoiceSetting(
+                        title = stringResource(category.labelRes()),
+                        options = SegmentAction.entries,
+                        selected = s.sponsorBlockActions[category] ?: SegmentAction.OFF,
+                        label = { it.label() },
+                        onSelect = { v -> update { it.copy(sponsorBlockActions = it.sponsorBlockActions + (category to v)) } },
+                    )
+                }
+                item {
+                    ServerSetting(
+                        server = s.sponsorBlockServer,
+                        onChange = { v -> update { it.copy(sponsorBlockServer = v) } },
+                    )
+                }
+            }
+
             item { Section(R.string.settings_section_about) }
             item {
                 ListItem(
@@ -230,6 +268,44 @@ fun SettingsScreen(onBack: () -> Unit, onOpenLicenses: () -> Unit, viewModel: Se
             }
         }
     }
+}
+
+/** The SponsorBlock server, for self-hosted mirrors. Only https URLs are accepted. */
+@Composable
+private fun ServerSetting(server: String, onChange: (String) -> Unit) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    ListItem(
+        headlineContent = { Text(stringResource(R.string.settings_sponsorblock_server)) },
+        supportingContent = { Text(server) },
+        modifier = Modifier.clickable { open = true },
+    )
+    if (!open) return
+    var text by rememberSaveable { mutableStateOf(server) }
+    val valid = text.trim().toHttpUrlOrNull()?.isHttps == true
+    AlertDialog(
+        onDismissRequest = { open = false },
+        title = { Text(stringResource(R.string.settings_sponsorblock_server)) },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                singleLine = true,
+                isError = !valid,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            )
+        },
+        confirmButton = {
+            TextButton(enabled = valid, onClick = {
+                onChange(text.trim().trimEnd('/'))
+                open = false
+            }) { Text(stringResource(R.string.action_save)) }
+        },
+        dismissButton = {
+            TextButton(onClick = { text = SponsorBlockDefaults.SERVER }) {
+                Text(stringResource(R.string.settings_sponsorblock_server_reset))
+            }
+        },
+    )
 }
 
 @Composable

@@ -38,6 +38,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.res.pluralStringResource
 import io.qbase.freetube.player.PlaybackErrors
 import io.qbase.freetube.player.SleepTimer
+import io.qbase.freetube.core.model.PlannedSegment
+import io.qbase.freetube.core.model.SegmentAction
+import androidx.compose.foundation.Canvas
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import io.qbase.freetube.ui.components.message
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.runtime.remember
@@ -78,6 +84,8 @@ fun VideoPlayer(
     onSetSleepTimer: ((Int) -> Unit)? = null,
     /** In picture-in-picture only the video shows; the system draws the controls. */
     isInPip: Boolean = false,
+    /** SponsorBlock segments of the playing video: marked on the seek bar; SHOW_BUTTON ones get a skip button. */
+    segments: List<PlannedSegment> = emptyList(),
 ) {
     val observation = rememberPlayerObservation(player)
     var controlsVisible by rememberSaveable { mutableStateOf(true) }
@@ -113,7 +121,16 @@ fun VideoPlayer(
             exit = fadeOut(),
             modifier = Modifier.fillMaxSize(),
         ) {
-            Controls(player, observation, isFullscreen, onToggleFullscreen, sleepTimer, onSetSleepTimer)
+            Controls(player, observation, isFullscreen, onToggleFullscreen, sleepTimer, onSetSleepTimer, segments)
+        }
+
+        if (error == null) {
+            SkipSegmentButton(
+                player,
+                segments,
+                // Above the time/quality row while the controls show.
+                Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = if (controlsVisible) 128.dp else 12.dp),
+            )
         }
     }
 }
@@ -126,6 +143,7 @@ private fun Controls(
     onToggleFullscreen: () -> Unit,
     sleepTimer: SleepTimer,
     onSetSleepTimer: ((Int) -> Unit)?,
+    segments: List<PlannedSegment>,
 ) {
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.4f))) {
         val playPause = rememberPlayPauseButtonState(player)
@@ -191,19 +209,53 @@ private fun Controls(
                     )
                 }
             }
+            val sliderColors = SliderDefaults.colors(
+                thumbColor = Color.White,
+                activeTrackColor = Color(0xFFFF4E45),
+                inactiveTrackColor = Color.White.copy(alpha = 0.3f),
+            )
             Slider(
                 state = slider,
                 onValueChange = { slider.value = it },
                 onValueChangeFinished = { player.seekTo((slider.value * duration).toLong()) },
                 enabled = duration > 0 && player.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM),
-                colors = SliderDefaults.colors(
-                    thumbColor = Color.White,
-                    activeTrackColor = Color(0xFFFF4E45),
-                    inactiveTrackColor = Color.White.copy(alpha = 0.3f),
-                ),
+                colors = sliderColors,
+                track = { state ->
+                    Box {
+                        SliderDefaults.Track(sliderState = state, colors = sliderColors)
+                        if (duration > 0 && segments.isNotEmpty()) SegmentMarks(segments, duration, Modifier.matchParentSize())
+                    }
+                },
                 modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
             )
         }
+    }
+}
+
+/** SponsorBlock segments as colored stripes across the seek bar's track. */
+@Composable
+private fun SegmentMarks(segments: List<PlannedSegment>, durationMs: Long, modifier: Modifier) {
+    Canvas(modifier) {
+        val stripe = 4.dp.toPx().coerceAtMost(size.height)
+        val top = (size.height - stripe) / 2
+        segments.forEach { planned ->
+            val start = planned.segment.startMs.toFloat() / durationMs * size.width
+            val end = planned.segment.endMs.coerceAtMost(durationMs).toFloat() / durationMs * size.width
+            drawRect(planned.segment.category.color(), Offset(start, top), Size((end - start).coerceAtLeast(2f), stripe))
+        }
+    }
+}
+
+/** "Skip intro" and the like, while playback is inside a segment whose category is set to show a button. */
+@Composable
+private fun SkipSegmentButton(player: Player, segments: List<PlannedSegment>, modifier: Modifier) {
+    val buttons = segments.filter { it.action == SegmentAction.SHOW_BUTTON }
+    if (buttons.isEmpty()) return
+    val progress = rememberProgressStateWithTickInterval(player, 250L)
+    val current = buttons.firstOrNull { progress.currentPositionMs in it.segment.startMs until it.segment.endMs - 500 }
+        ?: return
+    FilledTonalButton(onClick = { player.seekTo(current.segment.endMs) }, modifier = modifier) {
+        Text(stringResource(R.string.segment_skip, stringResource(current.segment.category.labelRes())))
     }
 }
 

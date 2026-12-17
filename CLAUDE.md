@@ -8,7 +8,7 @@ FreeTube is an Android app for browsing YouTube without a Google account. It dow
 
 **Read [docs/DESIGN.md](docs/DESIGN.md) before any non-trivial change.** It is the source of truth for architecture, the download pipeline, background-playback requirements and milestones. When a change alters the design, update DESIGN.md in the same change.
 
-Current state: milestones M0 (setup) to M6 (polish) are done; M7 (SponsorBlock) is next. See DESIGN.md §12.
+Current state: milestones M0 (setup) to M7 (SponsorBlock) are done; the roadmap in DESIGN.md §12 is complete.
 
 ## Build & run
 
@@ -65,7 +65,7 @@ Kotlin, coroutines/Flow · Jetpack Compose + Material 3 · Navigation Compose ·
 - Release builds run R8 over the whole app. Keep rules live in `app/src/main/keepRules/rules.keep` (Rhino and NewPipe's timeago patterns). R8 breakage only shows at runtime: after changing dependencies or keep rules, install a release build and play a video.
 - Incoming links are parsed by `YoutubeLinks.parseLink` (pure, unit-tested) and opened through `FreeTubeNavHost`'s `openLinkRequest`.
 - Library (DESIGN.md §5.4): subscriptions are keyed by the canonical `/channel/UC…` URL. The feed comes from `YoutubeExtractor.channelUploads` (RSS, Videos-tab fallback) through the `ChannelUploadsSource` seam, so `SubscriptionRepository` is unit-tested with fakes. Video menus, the save dialog and the queue sheet are reached through `BrowseActions` (`openVideoMenu`, `saveToPlaylist`), hosted once in the nav host.
-- SponsorBlock (M7, DESIGN.md §14) skips segments inside `PlaybackService`, never in the UI, so skipping also works with the screen off. Use the hashed-prefix API so the video id is never sent.
+- SponsorBlock (DESIGN.md §14) skips segments inside `PlaybackService` (`SegmentSkipper`, with `PlayerMessage`s at segment starts), never in the UI, so skipping also works with the screen off. Use the hashed-prefix API so the video id is never sent. Parsing and `planSegments` are pure and unit-tested; the UI only reads segments and the last skip from the session extras (`SegmentExtras`).
 
 ## Conventions
 

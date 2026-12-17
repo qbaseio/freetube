@@ -29,6 +29,10 @@ import io.qbase.freetube.ui.library.SaveToPlaylistHost
 import io.qbase.freetube.ui.library.VideoActionsSheet
 import io.qbase.freetube.ui.player.QueueSheet
 import io.qbase.freetube.ui.player.rememberIsInPip
+import io.qbase.freetube.ui.player.labelRes
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -139,6 +143,24 @@ fun FreeTubeNavHost(
     val queuedLast = stringResource(R.string.queued_last)
     val savedTo = stringResource(R.string.saved_to_playlist)
     val linkNotSupported = stringResource(R.string.link_not_supported)
+    // SponsorBlock auto-skips (done by the service), with Undo, while the app is visible.
+    val lastSkip by playerConnection.lastSkip.collectAsStateWithLifecycle()
+    val skippedText = stringResource(R.string.segment_skipped)
+    val undoText = stringResource(R.string.action_undo)
+    val resources = LocalResources.current
+    LaunchedEffect(lastSkip?.seq) {
+        val skip = lastSkip ?: return@LaunchedEffect
+        // Skips from while the app was in the background are old news.
+        if (System.currentTimeMillis() - skip.atEpochMs > 3_000) return@LaunchedEffect
+        snackbar.currentSnackbarData?.dismiss()
+        val result = snackbar.showSnackbar(
+            skippedText.format(resources.getString(skip.category.labelRes())),
+            actionLabel = undoText,
+            // Long enough to react to a skip you didn't want.
+            duration = SnackbarDuration.Long,
+        )
+        if (result == SnackbarResult.ActionPerformed) playerConnection.undoSkip()
+    }
     LaunchedEffect(openLinkRequest?.seq) {
         val request = openLinkRequest ?: return@LaunchedEffect
         val target = request.target
