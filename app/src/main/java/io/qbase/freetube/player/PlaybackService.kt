@@ -64,8 +64,8 @@ class PlaybackService : MediaSessionService() {
     private lateinit var player: ExoPlayer
     private var settings = Settings()
 
-    /** Items already re-resolved after an HTTP 403, so an item that keeps failing doesn't loop. */
-    private val refreshedAfterForbidden = mutableSetOf<String>()
+    /** Re-resolving after HTTP 403s, without looping on an item whose fresh URLs fail too. */
+    private val forbiddenRetries = ForbiddenRetries()
 
     /** The current item as of the last transition, to mark it watched when playback moves on by itself. */
     private var historyItem: MediaItem? = null
@@ -200,7 +200,7 @@ class PlaybackService : MediaSessionService() {
 
     private val playerListener = object : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-            refreshedAfterForbidden.clear()
+            forbiddenRetries.clear()
             skipper.reload()
             // Queued items are resolved only now, so their plan isn't known yet: reset quality for every item.
             applyDefaultQuality()
@@ -212,7 +212,10 @@ class PlaybackService : MediaSessionService() {
             }
         }
 
-        override fun onIsPlayingChanged(isPlaying: Boolean) = saveHistory()
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (isPlaying) player.currentMediaItem?.let { forbiddenRetries.onPlaying(it.mediaId) }
+            saveHistory()
+        }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             // "End of video" paused the player: the timer is done.
@@ -242,7 +245,7 @@ class PlaybackService : MediaSessionService() {
         override fun onPlayerError(error: PlaybackException) {
             val item = player.currentMediaItem ?: return
             when {
-                error.httpStatus() in EXPIRED_URL_STATUSES && refreshedAfterForbidden.add(item.mediaId) ->
+                error.httpStatus() in EXPIRED_URL_STATUSES && forbiddenRetries.onForbidden(item.mediaId) ->
                     refreshExpiredItem(item)
                 // A queued video that can't be played (removed, private, …): go on with the queue.
                 error.isResolveFailure() && player.hasNextMediaItem() -> {
@@ -323,7 +326,10 @@ class PlaybackService : MediaSessionService() {
             .build()
     }
 
-    /** Stream URLs expire (DESIGN.md §7.2): resolve fresh ones and continue at the same position. */
+    /**
+     * Stream URLs expire, and YouTube also refuses unexpired ones at times (DESIGN.md §7.2): resolve fresh ones
+     * and continue at the same position.
+     */
     private fun refreshExpiredItem(item: MediaItem) {
         val index = player.currentMediaItemIndex
         val position = player.currentPosition

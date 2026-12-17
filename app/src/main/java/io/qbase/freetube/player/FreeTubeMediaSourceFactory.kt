@@ -11,6 +11,7 @@ import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.exoplayer.source.WrappingMediaSource
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import io.qbase.freetube.core.model.Outcome
 
@@ -49,8 +50,18 @@ class FreeTubeMediaSourceFactory(
 
     override fun getSupportedTypes(): IntArray = default.supportedTypes
 
-    override fun createMediaSource(mediaItem: MediaItem): MediaSource =
-        when (val plan = mediaItem.localConfiguration?.tag) {
+    override fun createMediaSource(mediaItem: MediaItem): MediaSource {
+        val plan = mediaItem.localConfiguration?.tag as? PlaybackPlan
+            ?: return if (MediaItems.isPlaceholder(mediaItem)) {
+                ResolvingMediaSource(mediaItem, resolve, ::createMediaSource)
+            } else {
+                default.createMediaSource(mediaItem)
+            }
+        return PlanMediaSource(plan, sourceFor(plan, mediaItem))
+    }
+
+    private fun sourceFor(plan: PlaybackPlan, mediaItem: MediaItem): MediaSource =
+        when (plan) {
             is PlaybackPlan.Dash -> dash.createMediaSource(
                 parse(buildDashManifest(plan.video, plan.audio, plan.durationSec)),
                 mediaItem,
@@ -62,15 +73,20 @@ class FreeTubeMediaSourceFactory(
             is PlaybackPlan.Progressive -> progressive.createMediaSource(mediaItem.withUri(plan.url))
             is PlaybackPlan.Hls -> liveHls.createMediaSource(mediaItem.withUri(plan.url))
             is PlaybackPlan.DashUrl -> liveDash.createMediaSource(mediaItem.withUri(plan.url))
-            else -> if (MediaItems.isPlaceholder(mediaItem)) {
-                ResolvingMediaSource(mediaItem, resolve, ::createMediaSource)
-            } else {
-                default.createMediaSource(mediaItem)
-            }
         }
 
     private fun parse(manifest: String) =
         DashManifestParser().parse(Uri.EMPTY, manifest.byteInputStream())
 
     private fun MediaItem.withUri(url: String) = buildUpon().setUri(url).build()
+
+    /**
+     * Keeps a source only while its item's plan is unchanged. `replaceMediaItem` reuses the current source when
+     * [canUpdateMediaItem] says so, and Media3's sources compare only the URI, which is the same placeholder for
+     * every resolve of a video: without this, re-resolving after a 403 would keep playing the refused URLs.
+     */
+    private class PlanMediaSource(private val plan: PlaybackPlan, source: MediaSource) : WrappingMediaSource(source) {
+        override fun canUpdateMediaItem(mediaItem: MediaItem): Boolean =
+            mediaItem.localConfiguration?.tag == plan && super.canUpdateMediaItem(mediaItem)
+    }
 }
