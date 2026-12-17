@@ -1,0 +1,1 @@
+Here is the Downloads tab. I want to organize the download videos/audio to playlist. Each directory under android Downloads directory is used for one playlist. When select the video/audio resolution or bitrate, user should also create or specify the download playlist. Let's do the plan first then update the DESIGN.md. Ask anything are still not clear to you.
