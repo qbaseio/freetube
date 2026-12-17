@@ -2,6 +2,7 @@ package io.qbase.freetube.player
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.os.Bundle
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
@@ -18,6 +19,9 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionError
+import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import dagger.hilt.android.AndroidEntryPoint
@@ -28,7 +32,9 @@ import io.qbase.freetube.data.prefs.Settings
 import io.qbase.freetube.data.prefs.SettingsRepository
 import io.qbase.freetube.data.extractor.YoutubeLinks
 import io.qbase.freetube.data.repository.HistoryRepository
+import io.qbase.freetube.data.repository.VideoRepository
 import io.qbase.freetube.download.storage.DownloadFolder
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -49,6 +55,7 @@ class PlaybackService : MediaSessionService() {
     @Inject lateinit var mediaSourceFactory: MediaSource.Factory
     @Inject lateinit var downloadFolder: DownloadFolder
     @Inject lateinit var history: HistoryRepository
+    @Inject lateinit var videos: VideoRepository
 
     private val scope = MainScope()
     private var session: MediaSession? = null
@@ -60,6 +67,10 @@ class PlaybackService : MediaSessionService() {
 
     /** The current item as of the last transition, to mark it watched when playback moves on by itself. */
     private var historyItem: MediaItem? = null
+
+    private var sleepTimer: SleepTimer = SleepTimer.Off
+    private var sleepJob: Job? = null
+    private var autoplayJob: Job? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -118,6 +129,37 @@ class PlaybackService : MediaSessionService() {
     }
 
     private val sessionCallback = object : MediaSession.Callback {
+        override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
+            val builder = MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+            // Only the app itself sets the sleep timer.
+            if (controller.packageName == packageName) {
+                builder.setAvailableSessionCommands(
+                    MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon().add(SleepTimer.COMMAND).build(),
+                )
+            }
+            return builder.build()
+        }
+
+        override fun onCustomCommand(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            customCommand: SessionCommand,
+            args: Bundle,
+        ): ListenableFuture<SessionResult> {
+            if (customCommand.customAction != SleepTimer.ACTION) {
+                return Futures.immediateFuture(SessionResult(SessionError.ERROR_NOT_SUPPORTED))
+            }
+            val minutes = args.getInt(SleepTimer.ARG_MINUTES)
+            setSleepTimer(
+                when {
+                    minutes == SleepTimer.END_OF_VIDEO -> SleepTimer.EndOfVideo
+                    minutes > 0 -> SleepTimer.At(System.currentTimeMillis() + minutes * 60_000L)
+                    else -> SleepTimer.Off
+                },
+            )
+            return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+        }
+
         /**
          * Controllers send items with only a media id (the video id) and metadata. Each gets a placeholder URI;
          * [ResolvingMediaSource] fetches its streams when the player prepares it (DESIGN.md §7.4), so adding a
@@ -154,6 +196,17 @@ class PlaybackService : MediaSessionService() {
 
         override fun onIsPlayingChanged(isPlaying: Boolean) = saveHistory()
 
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            // "End of video" paused the player: the timer is done.
+            if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) setSleepTimer(SleepTimer.Off)
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_ENDED) {
+                if (sleepTimer == SleepTimer.EndOfVideo) setSleepTimer(SleepTimer.Off) else autoplayRelated()
+            }
+        }
+
         /**
          * Videos added after the queue played to its end ("Add to queue", "Play next") start playing. This lives
          * here rather than in the controller: the controller's follow-up seek isn't applied in order with the add.
@@ -178,6 +231,42 @@ class PlaybackService : MediaSessionService() {
                     player.seekToNextMediaItem()
                     player.prepare()
                 }
+            }
+        }
+    }
+
+    /** Sets the timer and tells controllers through the session extras. */
+    private fun setSleepTimer(timer: SleepTimer) {
+        sleepTimer = timer
+        sleepJob?.cancel()
+        sleepJob = null
+        player.pauseAtEndOfMediaItems = timer == SleepTimer.EndOfVideo
+        if (timer is SleepTimer.At) {
+            sleepJob = scope.launch {
+                delay(timer.endsAtEpochMs - System.currentTimeMillis())
+                player.pause()
+                setSleepTimer(SleepTimer.Off)
+            }
+        }
+        session?.setSessionExtras(timer.toExtras())
+    }
+
+    /**
+     * The queue played to its end: with "Autoplay related videos" on, append the first related video; the
+     * timeline listener then plays it. Runs here so it also works with the screen off.
+     */
+    private fun autoplayRelated() {
+        if (!settings.autoplayRelated || autoplayJob?.isActive == true) return
+        val current = player.currentMediaItem ?: return
+        // A downloaded file plays offline: don't reach for the network.
+        if (!MediaItems.isPlaceholder(current)) return
+        autoplayJob = scope.launch {
+            val detail = (videos.getVideoDetail(current.mediaId) as? Outcome.Success)?.value ?: return@launch
+            val queued = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }.toSet()
+            val next = pickAutoplayNext(detail.related, queued) ?: return@launch
+            // The user may have started something else meanwhile.
+            if (player.playbackState == Player.STATE_ENDED && player.currentMediaItem?.mediaId == current.mediaId) {
+                player.addMediaItem(playableItem(MediaItems.of(next)))
             }
         }
     }

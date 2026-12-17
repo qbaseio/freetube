@@ -33,7 +33,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.res.pluralStringResource
+import io.qbase.freetube.player.PlaybackErrors
+import io.qbase.freetube.player.SleepTimer
+import io.qbase.freetube.ui.components.message
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -67,6 +73,11 @@ fun VideoPlayer(
     isFullscreen: Boolean,
     onToggleFullscreen: () -> Unit,
     modifier: Modifier = Modifier,
+    sleepTimer: SleepTimer = SleepTimer.Off,
+    /** Minutes, [SleepTimer.END_OF_VIDEO] or 0 (off); null hides the sleep timer button. */
+    onSetSleepTimer: ((Int) -> Unit)? = null,
+    /** In picture-in-picture only the video shows; the system draws the controls. */
+    isInPip: Boolean = false,
 ) {
     val observation = rememberPlayerObservation(player)
     var controlsVisible by rememberSaveable { mutableStateOf(true) }
@@ -90,6 +101,7 @@ fun VideoPlayer(
         ContentFrame(player = player, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
 
         val error = observation.error
+        if (isInPip) return@Box
         when {
             error != null -> PlayerError(error, onRetry = { player.prepare(); player.play() })
             observation.playbackState == Player.STATE_BUFFERING -> CircularProgressIndicator(color = Color.White)
@@ -101,7 +113,7 @@ fun VideoPlayer(
             exit = fadeOut(),
             modifier = Modifier.fillMaxSize(),
         ) {
-            Controls(player, observation, isFullscreen, onToggleFullscreen)
+            Controls(player, observation, isFullscreen, onToggleFullscreen, sleepTimer, onSetSleepTimer)
         }
     }
 }
@@ -112,6 +124,8 @@ private fun Controls(
     observation: PlayerObservation,
     isFullscreen: Boolean,
     onToggleFullscreen: () -> Unit,
+    sleepTimer: SleepTimer,
+    onSetSleepTimer: ((Int) -> Unit)?,
 ) {
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.4f))) {
         val playPause = rememberPlayPauseButtonState(player)
@@ -165,6 +179,7 @@ private fun Controls(
                     modifier = Modifier.padding(start = 8.dp),
                 )
                 Spacer(Modifier.weight(1f))
+                onSetSleepTimer?.let { SleepTimerButton(sleepTimer, it) }
                 QualityButton(player, observation)
                 IconButton(onClick = onToggleFullscreen) {
                     Icon(
@@ -187,6 +202,59 @@ private fun Controls(
                     inactiveTrackColor = Color.White.copy(alpha = 0.3f),
                 ),
                 modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+            )
+        }
+    }
+}
+
+private val SLEEP_MINUTES = listOf(15, 30, 45, 60, 90)
+
+/** Bedtime icon (with the time left while a timer runs) and a menu of durations. */
+@Composable
+private fun SleepTimerButton(timer: SleepTimer, onSet: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(timer) {
+        while (timer is SleepTimer.At) {
+            now = System.currentTimeMillis()
+            delay(1_000)
+        }
+    }
+    Box {
+        val label = when (timer) {
+            SleepTimer.Off -> null
+            is SleepTimer.At -> formatDuration(((timer.endsAtEpochMs - now).coerceAtLeast(0) + 999) / 1000)
+            SleepTimer.EndOfVideo -> stringResource(R.string.sleep_timer_end_of_video)
+        }
+        val description = stringResource(R.string.sleep_timer)
+        if (label == null) {
+            IconButton(onClick = { open = true }) {
+                Icon(painterResource(R.drawable.ic_bedtime), contentDescription = description, tint = Color.White)
+            }
+        } else {
+            TextButton(onClick = { open = true }) {
+                Icon(painterResource(R.drawable.ic_bedtime), contentDescription = description, tint = Color.White)
+                Text(label, color = Color.White, modifier = Modifier.padding(start = 4.dp))
+            }
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            fun choose(minutes: Int) {
+                onSet(minutes)
+                open = false
+            }
+            if (timer != SleepTimer.Off) {
+                DropdownMenuItem(text = { Text(stringResource(R.string.sleep_timer_off)) }, onClick = { choose(0) })
+            }
+            SLEEP_MINUTES.forEach { minutes ->
+                DropdownMenuItem(
+                    text = { Text(pluralStringResource(R.plurals.sleep_timer_minutes, minutes, minutes)) },
+                    onClick = { choose(minutes) },
+                )
+            }
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.sleep_timer_end_of_video)) },
+                onClick = { choose(SleepTimer.END_OF_VIDEO) },
+                trailingIcon = { if (timer == SleepTimer.EndOfVideo) Text("✓") },
             )
         }
     }
@@ -230,10 +298,17 @@ private fun QualityButton(player: Player, observation: PlayerObservation) {
 private fun PlayerError(error: PlaybackException, onRetry: () -> Unit) {
     val network = error.errorCode in PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED..
         PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    // A video that couldn't be resolved says why (age-restricted, blocked, removed…), like the video page does.
+    val appError = PlaybackErrors.fromCause(error.cause)
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.padding(16.dp),
+    ) {
         Text(
-            stringResource(if (network) R.string.player_error_network else R.string.player_error),
+            appError?.message() ?: stringResource(if (network) R.string.player_error_network else R.string.player_error),
             color = Color.White,
+            textAlign = TextAlign.Center,
         )
         OutlinedButton(onClick = onRetry) { Text(stringResource(R.string.action_retry), color = Color.White) }
     }

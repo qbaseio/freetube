@@ -237,3 +237,11 @@ fun SubscribeButton(subscribed: Boolean, onToggle: () -> Unit, modifier: Modifie
         Button(onClick = onToggle, modifier = modifier) { Text(stringResource(R.string.action_subscribe)) }
     }
 }
+
+/** Gear button in a top bar, opening Settings. */
+@Composable
+fun SettingsButton(onClick: () -> Unit) {
+    IconButton(onClick = onClick) {
+        Icon(painterResource(R.drawable.ic_settings), contentDescription = stringResource(R.string.settings_title))
+    }
+}

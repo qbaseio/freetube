@@ -30,6 +30,8 @@ class PlayerObservation(player: Player) {
         private set
     var videoHeight by mutableIntStateOf(player.videoSize.height)
         private set
+    var videoWidth by mutableIntStateOf(player.videoSize.width)
+        private set
 
     fun update(player: Player) {
         playbackState = player.playbackState
@@ -39,6 +41,7 @@ class PlayerObservation(player: Player) {
         tracks = player.currentTracks
         trackParameters = player.trackSelectionParameters
         videoHeight = player.videoSize.height
+        videoWidth = player.videoSize.width
     }
 }
 

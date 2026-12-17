@@ -21,12 +21,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import io.qbase.freetube.core.model.LinkTarget
 import io.qbase.freetube.core.model.VideoSummary
 import io.qbase.freetube.ui.library.LibraryActionEvent
 import io.qbase.freetube.ui.library.LibraryActionsViewModel
 import io.qbase.freetube.ui.library.SaveToPlaylistHost
 import io.qbase.freetube.ui.library.VideoActionsSheet
 import io.qbase.freetube.ui.player.QueueSheet
+import io.qbase.freetube.ui.player.rememberIsInPip
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -60,6 +62,8 @@ import io.qbase.freetube.ui.screen.library.LocalPlaylistScreen
 import io.qbase.freetube.ui.screen.library.SubscriptionsScreen
 import io.qbase.freetube.ui.screen.playlist.PlaylistScreen
 import io.qbase.freetube.ui.screen.search.SearchScreen
+import io.qbase.freetube.ui.screen.settings.LicensesScreen
+import io.qbase.freetube.ui.screen.settings.SettingsScreen
 import io.qbase.freetube.ui.screen.video.VideoDetailScreen
 import kotlinx.serialization.Serializable
 
@@ -85,6 +89,10 @@ import kotlinx.serialization.Serializable
 @Serializable data object SubscriptionsRoute
 @Serializable data class LocalPlaylistRoute(val id: Long)
 
+// Settings, reached from the top bar of Home and Library.
+@Serializable data object SettingsRoute
+@Serializable data object LicensesRoute
+
 @Serializable data object ExtractorDebugRoute
 
 private enum class Tab(
@@ -99,18 +107,25 @@ private enum class Tab(
     LIBRARY(LibraryGraph, LibraryRoute, R.string.nav_library, R.drawable.ic_video_library),
 }
 
+/** A link to open; [seq] distinguishes repeated requests for the same link. */
+data class LinkRequest(val target: LinkTarget?, val seq: Int)
+
 @Composable
 fun FreeTubeNavHost(
     playerConnection: PlayerConnection,
     modifier: Modifier = Modifier,
     /** Incremented to switch to the Downloads tab (from a download notification). */
     openDownloadsRequest: Int = 0,
+    /** A link opened with, or shared to, the app; a new [LinkRequest.seq] opens it. */
+    openLinkRequest: LinkRequest? = null,
 ) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
     val controller by playerConnection.controller.collectAsStateWithLifecycle()
     val fullscreen = remember { mutableStateOf(false) }
+    // In picture-in-picture only the video page's player shows.
+    val inPip = rememberIsInPip()
     LaunchedEffect(openDownloadsRequest) {
         if (openDownloadsRequest > 0) navController.selectTab(Tab.DOWNLOADS, alreadySelected = false)
     }
@@ -123,6 +138,26 @@ fun FreeTubeNavHost(
     val queuedNext = stringResource(R.string.queued_next)
     val queuedLast = stringResource(R.string.queued_last)
     val savedTo = stringResource(R.string.saved_to_playlist)
+    val linkNotSupported = stringResource(R.string.link_not_supported)
+    LaunchedEffect(openLinkRequest?.seq) {
+        val request = openLinkRequest ?: return@LaunchedEffect
+        val target = request.target
+        if (target == null) {
+            snackbar.showSnackbar(linkNotSupported)
+            return@LaunchedEffect
+        }
+        // Open it in the current tab, unless that tab has no browse pages (Downloads).
+        if (currentDestination?.hierarchy?.any { it.hasRoute(DownloadsGraph::class) } != false) {
+            navController.selectTab(Tab.HOME, alreadySelected = false)
+        }
+        navController.navigate(
+            when (target) {
+                is LinkTarget.Video -> VideoRoute(target.id)
+                is LinkTarget.Channel -> ChannelRoute(target.url)
+                is LinkTarget.Playlist -> PlaylistRoute(target.url)
+            },
+        )
+    }
     LaunchedEffect(libraryActions) {
         libraryActions.events.collect { event ->
             snackbar.currentSnackbarData?.dismiss()
@@ -171,9 +206,9 @@ fun FreeTubeNavHost(
         modifier = modifier,
         snackbarHost = { SnackbarHost(snackbar) },
         // Full screen video also covers the display cutout.
-        contentWindowInsets = if (fullscreen.value) WindowInsets(0) else ScaffoldDefaults.contentWindowInsets,
+        contentWindowInsets = if (fullscreen.value || inPip) WindowInsets(0) else ScaffoldDefaults.contentWindowInsets,
         bottomBar = {
-            if (fullscreen.value) return@Scaffold
+            if (fullscreen.value || inPip) return@Scaffold
             Column {
                 // Hidden on the page of the video that is playing: that page shows the full player.
                 val playingPageOpen = backStackEntry?.takeIf { it.destination.hasRoute(VideoRoute::class) }
@@ -209,8 +244,13 @@ fun FreeTubeNavHost(
             ) {
                 navigation<HomeGraph>(startDestination = HomeRoute) {
                     composable<HomeRoute> {
-                        HomeScreen(actions, onOpenExtractorDebug = { navController.navigate(ExtractorDebugRoute) })
+                        HomeScreen(
+                            actions,
+                            onOpenSettings = { navController.navigate(SettingsRoute) },
+                            onOpenExtractorDebug = { navController.navigate(ExtractorDebugRoute) },
+                        )
                     }
+                    settingsDestinations(navController)
                     composable<ExtractorDebugRoute> { ExtractorDebugScreen(onBack = navController::popBackStack) }
                     browseDestinations(navController, actions)
                 }
@@ -230,8 +270,10 @@ fun FreeTubeNavHost(
                             onOpenHistory = { navController.navigate(HistoryRoute) },
                             onOpenSubscriptions = { navController.navigate(SubscriptionsRoute) },
                             onOpenPlaylist = { navController.navigate(LocalPlaylistRoute(it)) },
+                            onOpenSettings = { navController.navigate(SettingsRoute) },
                         )
                     }
+                    settingsDestinations(navController)
                     composable<HistoryRoute> { HistoryScreen(actions, onBack = navController::popBackStack) }
                     composable<SubscriptionsRoute> { SubscriptionsScreen(actions, onBack = navController::popBackStack) }
                     composable<LocalPlaylistRoute> { LocalPlaylistScreen(actions, onBack = navController::popBackStack) }
@@ -263,6 +305,13 @@ private fun NavGraphBuilder.browseDestinations(navController: NavController, act
     composable<VideoRoute> { VideoDetailScreen(actions, onBack = navController::popBackStack) }
     composable<ChannelRoute> { ChannelScreen(actions, onBack = navController::popBackStack) }
     composable<PlaylistRoute> { PlaylistScreen(actions, onBack = navController::popBackStack) }
+}
+
+private fun NavGraphBuilder.settingsDestinations(navController: NavController) {
+    composable<SettingsRoute> {
+        SettingsScreen(onBack = navController::popBackStack, onOpenLicenses = { navController.navigate(LicensesRoute) })
+    }
+    composable<LicensesRoute> { LicensesScreen(onBack = navController::popBackStack) }
 }
 
 /** Switches tabs keeping each tab's back stack; tapping the current tab returns to its start screen. */

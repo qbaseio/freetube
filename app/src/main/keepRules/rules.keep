@@ -1,12 +1,15 @@
-# Add project specific R8 rules here.
-# AGP will combine all keep rule files in src/main/keepRules to pass to R8
-#
-# For more details, see
-#   https://d.android.com/r/tools/r8/keep-rules
+# R8 keep rules for the release build (DESIGN.md §9). AGP passes every file in src/main/keepRules to R8.
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# --- NewPipeExtractor ---
+# Rhino runs YouTube's player JavaScript (signature and n-parameter deobfuscation); it loads parts of itself
+# by reflection.
+-keep class org.mozilla.javascript.** { *; }
+-keep class org.mozilla.classfile.ClassFileWriter
+-dontwarn org.mozilla.javascript.**
+-dontwarn javax.script.**
+-dontwarn java.beans.**
+-dontwarn jdk.dynalink.**
+# Relative-date patterns are loaded by class name, per language.
+-keep class org.schabi.newpipe.extractor.timeago.patterns.** { *; }
+# JSR-305 annotations are compile-time only.
+-dontwarn javax.annotation.**

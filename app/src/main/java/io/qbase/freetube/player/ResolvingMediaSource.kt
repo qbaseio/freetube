@@ -87,5 +87,5 @@ class ResolvingMediaSource(
     }
 
     /** Resolving the video failed; [cause] carries the [io.qbase.freetube.core.model.AppError]. */
-    class ResolveException(cause: AppException) : IOException(cause.message, cause)
+    class ResolveException(cause: AppException) : IOException(PlaybackErrors.message(cause.error), cause)
 }

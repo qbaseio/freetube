@@ -35,6 +35,7 @@ import io.qbase.freetube.core.model.Kiosk
 import io.qbase.freetube.core.model.ListItem
 import io.qbase.freetube.ui.components.BrowseActions
 import io.qbase.freetube.ui.components.ListItemRow
+import io.qbase.freetube.ui.components.SettingsButton
 import io.qbase.freetube.ui.components.VideoCard
 import io.qbase.freetube.ui.components.pagedItems
 
@@ -43,6 +44,7 @@ import io.qbase.freetube.ui.components.pagedItems
 @Composable
 fun HomeScreen(
     actions: BrowseActions,
+    onOpenSettings: () -> Unit,
     onOpenExtractorDebug: () -> Unit,
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
@@ -65,6 +67,7 @@ fun HomeScreen(
                     if (BuildConfig.DEBUG) {
                         TextButton(onClick = onOpenExtractorDebug) { Text(stringResource(R.string.debug_menu)) }
                     }
+                    SettingsButton(onOpenSettings)
                 },
             )
         },

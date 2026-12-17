@@ -60,6 +60,24 @@ fun audioDownloadOptions(streams: StreamSet, durationSec: Long?): List<AudioDown
         }
     }
 
+/**
+ * The option the Settings defaults choose (DESIGN.md §10): the highest height up to [maxHeight], in [codec] if that
+ * height has it (else the most compatible codec), at the highest fps. If every option is taller, the smallest one.
+ */
+fun defaultVideoOption(options: List<VideoDownloadOption>, maxHeight: Int, codec: VideoCodecFamily): VideoDownloadOption? {
+    val fits = options.filter { it.spec.height <= maxHeight }
+    val height = fits.maxOfOrNull { it.spec.height } ?: options.minOfOrNull { it.spec.height } ?: return null
+    return options.filter { it.spec.height == height }.minWithOrNull(
+        compareBy<VideoDownloadOption> { if (it.spec.codec == codec) 0 else 1 }
+            .thenByDescending { it.spec.fps }
+            .thenBy { it.spec.codec.ordinal },
+    )
+}
+
+/** The audio option in the default [format], or the first offered (the original M4A) if the video lacks it. */
+fun defaultAudioOption(options: List<AudioDownloadOption>, format: AudioDownloadFormat): AudioDownloadOption? =
+    options.firstOrNull { it.spec.format == format } ?: options.firstOrNull()
+
 /** Picks streams for [spec] from a freshly resolved [streams]; null if nothing fits. */
 fun planDownload(streams: StreamSet, spec: DownloadSpec): DownloadPlan? = when (spec) {
     is DownloadSpec.Video -> {

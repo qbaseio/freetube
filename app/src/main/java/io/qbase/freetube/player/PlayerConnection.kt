@@ -5,6 +5,7 @@ import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import android.content.Context
 import android.net.Uri
+import android.os.Bundle
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.media3.common.C
@@ -36,6 +37,17 @@ class PlayerConnection @Inject constructor(
     /** Null while disconnected. */
     val controller: StateFlow<MediaController?> = _controller.asStateFlow()
 
+    private val _sleepTimer = MutableStateFlow<SleepTimer>(SleepTimer.Off)
+
+    /** The service's sleep timer, from its session extras. */
+    val sleepTimer: StateFlow<SleepTimer> = _sleepTimer.asStateFlow()
+
+    private val listener = object : MediaController.Listener {
+        override fun onExtrasChanged(controller: MediaController, extras: Bundle) {
+            _sleepTimer.value = SleepTimer.fromExtras(extras)
+        }
+    }
+
     /** A play request made before the controller connected. */
     private var pending: Pair<VideoSummary, Long?>? = null
 
@@ -43,12 +55,13 @@ class PlayerConnection @Inject constructor(
     fun connect() {
         if (future != null) return
         val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
-        val f = MediaController.Builder(context, token).buildAsync()
+        val f = MediaController.Builder(context, token).setListener(listener).buildAsync()
         future = f
         f.addListener({
             if (future !== f) return@addListener
             val controller = runCatching { f.get() }.getOrNull() ?: return@addListener
             _controller.value = controller
+            _sleepTimer.value = SleepTimer.fromExtras(controller.sessionExtras)
             pending?.let { (video, start) -> play(video, start) }
             pending = null
         }, ContextCompat.getMainExecutor(context))
@@ -143,6 +156,11 @@ class PlayerConnection @Inject constructor(
         )
         controller.prepare()
         controller.play()
+    }
+
+    /** Minutes from now, [SleepTimer.END_OF_VIDEO], or 0 to cancel. */
+    fun setSleepTimer(minutes: Int) {
+        _controller.value?.sendCustomCommand(SleepTimer.COMMAND, SleepTimer.args(minutes))
     }
 
     /** Stops playback and clears the queue (the mini player's close button). */

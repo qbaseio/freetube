@@ -185,6 +185,8 @@ data class AudioStream(val url: String, val itag: Int, val container: Container,
 
 Map extractor exceptions to typed errors: `AgeRestricted`, `GeoBlocked`, `Unavailable`, `BotCheck` (captcha or "confirm you're not a bot"), `ExtractionBroken`, `Network`, `InvalidInput`. `ExtractionBroken` shows a message suggesting the user update the app.
 
+The player shows the same messages (M6). A video that fails to resolve in the service throws `ResolveException`, whose message carries the error kind as a code (`PlaybackErrors`): a `PlaybackException` reaches controllers as a bundle that keeps only its cause's class name and message, so the typed error can't travel otherwise.
+
 ---
 
 ### 5.4 Library (M5)
@@ -222,6 +224,7 @@ When the user taps **Download**, a bottom sheet offers:
   - *Original* (no re-encode): M4A/AAC ~128 kbps or WebM/Opus ~50/70/160 kbps, whatever the source offers. Fast, lossless.
   - *Converted*: MP3 (128/192/256/320 kbps), AAC/M4A (96/128/192/256 kbps), Opus (64/96/128/160 kbps). Transcoded by ffmpeg. The UI notes that upsampling above the source bitrate does not add quality.
 - Options: embed thumbnail as cover art (audio), embed metadata (title, artist=channel, date), save subtitles (v1.1).
+- **Defaults** (M6): the sheet lists first, labelled *Default*, the video option the Settings defaults pick (`defaultVideoOption`: the highest height up to `download.defaultVideoHeight`, in `download.preferredVideoCodec` if that height has it, else the most compatible codec; the smallest option if all are taller) and the audio option in `download.defaultAudioFormat` (else the original M4A).
 
 ### 6.3 Shipping ffmpeg
 
@@ -390,7 +393,14 @@ The `MediaSession` playlist is the queue. `MediaItem.mediaId = videoId`, and `Me
 - *Play all* (local or YouTube playlist): replaces the queue.
 - The queue sheet (from the mini player, or the video page's **Queue** button) lists the queue: tap to play an entry, × to remove it, **Clear queue**.
 
-Auto-play of related videos (setting `playback.autoplayRelated`) arrives with the settings screen (M6). The queue is not kept across process death.
+**Auto-play** (M6, setting `playback.autoplayRelated`, off by default): when the queue plays to its end, the service appends the first related video of the last item that is neither live nor a Short nor already queued (`pickAutoplayNext`), and the `onTimelineChanged` rule above plays it. It runs in the service, so it also works with the screen off. Downloaded files don't trigger it (they play offline). The queue is not kept across process death.
+
+### 7.5 Sleep timer (M6)
+
+The sleep timer lives in `PlaybackService`, so it fires with the screen off. Choices: 15, 30, 45, 60, 90 minutes or **End of video**.
+- Controllers set it with the custom session command `SleepTimer.ACTION` (offered only to the app's own controller, in `onConnect`). The service publishes the state in the session extras; `PlayerConnection.sleepTimer` reads them, and the player's bedtime button shows the time left.
+- A timed timer pauses the player from a coroutine. *End of video* uses ExoPlayer's `pauseAtEndOfMediaItems` and clears itself when that pause happens, or when the queue ends; it then suppresses auto-play.
+- Set while the queue has already ended, *End of video* waits for the next video to end.
 
 ---
 
@@ -401,7 +411,10 @@ Auto-play of related videos (setting `playback.autoplayRelated`) arrives with th
 - Video detail: player on top (16:9). Full screen when the page's video is playing and the phone is in landscape, either rotated by hand or through the full-screen button (which locks landscape; Back or the button returns to portrait). `MainActivity` handles orientation changes itself (`configChanges`), so rotating doesn't recreate it.
 - Video detail action row below the player: **Download · Add to queue · Share · Subscribe · Audio-only toggle**.
 - Quality picker in the player (Auto / list of heights) and a separate download-quality sheet (§6.2).
-- Dynamic color (Material You), light/dark themes, edge-to-edge.
+- Dynamic color (Material You), light/dark themes, edge-to-edge. The theme setting (System / Light / Dark) is applied in `MainActivity`, which also sets the system bar icon colors for it.
+- **Settings** (M6): a gear in the top bars of Home and Library opens Settings (every key of §10 except SponsorBlock's), which links to **Open-source licenses** (the app's GPL-3.0 notice and each bundled component with its license).
+- **Picture-in-picture** (M6): while the video page's video plays (with video, not audio only), leaving the app shrinks it to a PiP window (`setAutoEnterEnabled`, with the player's bounds as the source rect hint and the video's aspect ratio clamped to PiP's limits). In PiP only the video shows; the window has a play/pause action (a `RemoteAction` to a receiver registered while the page is shown). Playback stays in the service, so closing the window only leaves background playback.
+- **Links** (M6): "Open with" for YouTube links and "Share → FreeTube" for text containing one. `YoutubeLinks.parseLink` takes the first URL and returns a video (also for `watch?v=…&list=…`, as YouTube does), channel or playlist; the page opens in the current tab (Home if on Downloads). Other links show "FreeTube can't open this link".
 
 ---
 
@@ -431,7 +444,13 @@ Auto-play of related videos (setting `playback.autoplayRelated`) arrives with th
 
 No storage permission goes in the manifest: access to the download folder is granted at runtime through the system folder picker (§6.7). `POST_NOTIFICATIONS` is requested at runtime when the user picks a download option and it isn't granted yet; downloads work without it, only their notifications are hidden. Playback doesn't need it: media-session notifications are exempt.
 
-Also handle share/open intents for `youtube.com/watch`, `youtu.be`, `youtube.com/shorts`, `/playlist`, `/@channel`, so that "Share → FreeTube" works.
+`MainActivity` declares `supportsPictureInPicture`, a `VIEW` filter for `http(s)` on `youtube.com`, `www.`, `m.`, `music.youtube.com` and `youtu.be`, and a `SEND` filter for `text/plain`. The `VIEW` filter has `autoVerify="false"`: we don't own these domains, so it isn't an App Link. Since Android 12, tapping such a link opens the browser or the YouTube app unless the user turns on "Open supported links" for FreeTube in its system settings; links shared or opened with a chooser always reach it.
+
+### 9.1 Release build (M6)
+
+- R8 shrinks and optimizes the whole app (`optimization { enable = true }`, AGP 9 DSL). Keep rules are in `app/src/main/keepRules/rules.keep`: Rhino (NewPipe runs YouTube's player JavaScript with it, and it loads parts of itself by reflection) and NewPipe's relative-date patterns (loaded by class name). Everything else ships its own consumer rules.
+- Signing: if a gitignored `keystore.properties` exists at the root (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`), the release is signed with it; otherwise `assembleRelease` produces an unsigned APK (`app-release-unsigned.apk`) to sign with `apksigner`.
+- R8 problems surface only at runtime: after changing keep rules or dependencies, install a release build and play a video (that exercises the extractor and Rhino).
 
 ---
 
@@ -460,7 +479,7 @@ Also handle share/open intents for `youtube.com/watch`, `youtu.be`, `youtube.com
 
 - **Unit**: ffmpeg command builders (pure functions: spec → args), ffmpeg progress parser, stream-selection logic (spec + `StreamSet` → chosen streams), domain mappers (use NewPipe fixtures), and the download state machine.
 - **Integration (Robolectric/instrumented)**: Room DAOs, `ChunkedHttpDownloader` against `MockWebServer` (ranges, 403 → refresh, resume), and `FfmpegRunner` on device with small fixture files in `androidTest/assets`.
-- **Manual playback checklist**: screen off for 10+ min, Doze (`adb shell dumpsys deviceidle force-idle`), swipe from recents, Bluetooth controls, headphone unplug, incoming call (audio focus), and switching between offline and online items in the queue.
+- **Manual playback checklist**: screen off for 10+ min, Doze (`adb shell dumpsys deviceidle force-idle`), swipe from recents, Bluetooth controls, headphone unplug, incoming call (audio focus), and switching between offline and online items in the queue. Since M6 also: PiP entry and its play/pause action, a sleep timer firing with the screen off, auto-play at the end of the queue, and opening shared links, all on a release build.
 - **Extractor smoke test** (CI nightly, network): resolve a few known video ids. A failure here means YouTube changed something and a NewPipeExtractor update is needed.
 
 ---
@@ -475,7 +494,7 @@ Also handle share/open intents for `youtube.com/watch`, `youtu.be`, `youtube.com
 | M3 ✅ | ffmpeg: NDK build scripts, `libffmpeg.so` packaging, `FfmpegRunner` + progress | Muxes fixture files on device for arm64 and x86_64. Done 2026-12-16: `FfmpegDeviceTest` passes on the Android 17 emulator for x86_64, and for arm64 under the emulator's ARM translation. Still to check on real arm64 hardware. |
 | M4 ✅ | Downloads: UIDT job, chunked downloader, mux/transcode, folder picker + export to the user's folder, Downloads screen | Downloads 1080p MP4 and MP3 192k into the chosen folder; resumes after airplane mode; revoked folder access is reported; plays offline in background. Done 2026-12-16 on the Android 17 emulator: 1080p H.264 MP4 and MP3 192k (with cover art) checked with ffprobe; resumed from its offset within a second of airplane mode ending; a deleted folder is reported and Retry re-grants and exports the kept file; downloaded MP4 and M4A play in airplane mode with the screen off. |
 | M5 ✅ | Library: subscriptions feed, history, local playlists, queue | Subscribed channel uploads appear in Home. Done 2026-12-16 on the Android 17 emulator: subscribing to two channels filled Home's Subscriptions feed with both channels' uploads, newest first; history recorded positions and reopening a video resumed from them; local playlists created, renamed, played; queued videos were resolved only when reached, including a queue advancing with the screen off. |
-| M6 | Polish: PiP, sleep timer, share intents, settings, error states, licenses screen | Release APK built with R8; manual checklist passes. |
+| M6 ✅ | Polish: PiP, sleep timer, share intents, settings, error states, licenses screen | Release APK built with R8; manual checklist passes. Done 2026-12-16 on the Android 17 emulator with an R8 release build (11.9 MB, from 18.8 MB): links opened and shared to the app open the video, channel or playlist; playback, search and the download sheet's defaults work; PiP entered from a playing video, with working pause/play actions; a 15-minute sleep timer paused playback on time with the screen off; auto-play continued with a related video. |
 | M7 | SponsorBlock (§14) | Sponsor segments auto-skip during playback, also with the screen off; segments shown on the seek bar. |
 
 ---

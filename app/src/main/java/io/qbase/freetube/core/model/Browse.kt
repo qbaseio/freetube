@@ -73,3 +73,10 @@ class PageCursor(internal val value: Serializable)
 
 /** Opaque handle to a data-layer object, e.g. the link handler of a channel tab. */
 class OpaqueRef(internal val value: Serializable)
+
+/** What a YouTube link (opened or shared to the app) points at. */
+sealed interface LinkTarget {
+    data class Video(val id: String) : LinkTarget
+    data class Channel(val url: String) : LinkTarget
+    data class Playlist(val url: String) : LinkTarget
+}

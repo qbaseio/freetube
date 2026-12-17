@@ -60,7 +60,14 @@ import io.qbase.freetube.ui.components.FullScreenError
 import io.qbase.freetube.ui.components.FullScreenLoading
 import io.qbase.freetube.ui.components.SubscribeButton
 import io.qbase.freetube.ui.components.VideoRow
+import io.qbase.freetube.player.SleepTimer
+import androidx.compose.ui.graphics.toAndroidRectF
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.core.graphics.toRect
+import io.qbase.freetube.ui.player.PipEffect
 import io.qbase.freetube.ui.player.QueueSheet
+import io.qbase.freetube.ui.player.rememberIsInPip
 import io.qbase.freetube.ui.player.rememberQueueState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -84,13 +91,31 @@ fun VideoDetailScreen(
     val playingHere = controller?.let { rememberPlayerObservation(it).mediaId } == loaded?.detail?.summary?.id &&
         loaded != null
     val fullscreen = rememberFullscreen(enabled = playingHere)
+    val sleepTimer by viewModel.sleepTimer.collectAsStateWithLifecycle()
+    val inPip = rememberIsInPip()
+    var playerBounds by remember { mutableStateOf<android.graphics.Rect?>(null) }
+    controller?.let { player ->
+        val observation = rememberPlayerObservation(player)
+        // Only for video: audio-only background playback has nothing to show in a window.
+        PipEffect(
+            enabled = playingHere && observation.isPlaying && observation.videoHeight > 0,
+            player = player,
+            isPlaying = observation.isPlaying,
+            videoWidth = observation.videoWidth,
+            videoHeight = observation.videoHeight,
+            sourceRect = playerBounds,
+        )
+    }
 
-    if (fullscreen.active && controller != null) {
+    if ((fullscreen.active || inPip) && controller != null) {
         VideoPlayer(
             player = controller!!,
             isFullscreen = true,
             onToggleFullscreen = fullscreen::exit,
             modifier = Modifier.fillMaxSize(),
+            sleepTimer = sleepTimer,
+            onSetSleepTimer = viewModel::setSleepTimer,
+            isInPip = inPip,
         )
         return
     }
@@ -129,6 +154,8 @@ fun VideoDetailScreen(
         DownloadSheet(
             videoOptions = loaded.videoDownloads,
             audioOptions = loaded.audioDownloads,
+            defaultVideo = loaded.defaultVideoDownload,
+            defaultAudio = loaded.defaultAudioDownload,
             onVideo = {
                 showSheet = false
                 askNotifications()
@@ -174,6 +201,9 @@ fun VideoDetailScreen(
                             controller = controller.takeIf { playingHere },
                             onPlay = viewModel::play,
                             onEnterFullscreen = fullscreen::enter,
+                            sleepTimer = sleepTimer,
+                            onSetSleepTimer = viewModel::setSleepTimer,
+                            onBounds = { playerBounds = it },
                         )
                     },
                 )
@@ -282,10 +312,21 @@ private fun PlayerArea(
     controller: Player?,
     onPlay: () -> Unit,
     onEnterFullscreen: () -> Unit,
+    sleepTimer: SleepTimer,
+    onSetSleepTimer: (Int) -> Unit,
+    onBounds: (android.graphics.Rect) -> Unit,
 ) {
     val modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+        .onGloballyPositioned { onBounds(it.boundsInWindow().toAndroidRectF().toRect()) }
     if (controller != null) {
-        VideoPlayer(controller, isFullscreen = false, onToggleFullscreen = onEnterFullscreen, modifier = modifier)
+        VideoPlayer(
+            controller,
+            isFullscreen = false,
+            onToggleFullscreen = onEnterFullscreen,
+            modifier = modifier,
+            sleepTimer = sleepTimer,
+            onSetSleepTimer = onSetSleepTimer,
+        )
         return
     }
     Box(modifier.clickable(enabled = state.playable, onClick = onPlay), contentAlignment = Alignment.Center) {

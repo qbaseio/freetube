@@ -2,6 +2,8 @@ package io.qbase.freetube.data.extractor
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import io.qbase.freetube.core.model.LinkTarget
 import org.junit.Test
 
 class YoutubeLinksTest {
@@ -20,4 +22,28 @@ class YoutubeLinksTest {
     @Test fun `other site`() = assertNull(YoutubeLinks.parseVideoId("https://example.com/watch?v=$id"))
     @Test fun `garbage`() = assertNull(YoutubeLinks.parseVideoId("not a video"))
     @Test fun `empty`() = assertNull(YoutubeLinks.parseVideoId(""))
+
+    // Links opened with or shared to the app.
+    @Test fun `shared text with a video link`() =
+        assertEquals(LinkTarget.Video(id), YoutubeLinks.parseLink("Watch this! https://youtu.be/$id?si=abc."))
+
+    @Test fun `watch url inside a playlist opens the video`() =
+        assertEquals(LinkTarget.Video(id), YoutubeLinks.parseLink("https://www.youtube.com/watch?v=$id&list=PLx0sYbCqOb8TBPRdmBHs5Iftvv9TPboYG"))
+
+    @Test fun `playlist link`() {
+        val target = YoutubeLinks.parseLink("https://www.youtube.com/playlist?list=PLx0sYbCqOb8TBPRdmBHs5Iftvv9TPboYG")
+        assertTrue(target is LinkTarget.Playlist && "list=PLx0sYbCqOb8TBPRdmBHs5Iftvv9TPboYG" in target.url)
+    }
+
+    @Test fun `channel links`() {
+        val byId = YoutubeLinks.parseLink("https://www.youtube.com/channel/UCK8sQmJBp8GCxrOtXWBpyEA")
+        assertEquals(LinkTarget.Channel("https://www.youtube.com/channel/UCK8sQmJBp8GCxrOtXWBpyEA"), byId)
+        assertTrue(YoutubeLinks.parseLink("https://m.youtube.com/@Google") is LinkTarget.Channel)
+    }
+
+    @Test fun `unsupported links`() {
+        assertNull(YoutubeLinks.parseLink("https://www.youtube.com/feed/trending"))
+        assertNull(YoutubeLinks.parseLink("https://example.com/watch?v=$id"))
+        assertNull(YoutubeLinks.parseLink("no link here"))
+    }
 }

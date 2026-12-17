@@ -39,6 +39,9 @@ fun DownloadSheet(
     onVideo: (VideoDownloadOption) -> Unit,
     onAudio: (AudioDownloadOption) -> Unit,
     onDismiss: () -> Unit,
+    /** Chosen by the download defaults in Settings: listed first and labelled. */
+    defaultVideo: VideoDownloadOption? = null,
+    defaultAudio: AudioDownloadOption? = null,
 ) {
     var tab by rememberSaveable { mutableIntStateOf(if (videoOptions.isEmpty()) 1 else 0) }
     val context = LocalContext.current
@@ -59,12 +62,16 @@ fun DownloadSheet(
             val empty = stringResource(R.string.download_no_options)
             val originalNote = stringResource(R.string.download_audio_original_note)
             val convertNote = stringResource(R.string.download_audio_upsample_note)
+            val defaultLabel = stringResource(R.string.download_default_choice)
+            val videoList = listOfNotNull(defaultVideo) + videoOptions.filter { it != defaultVideo }
+            val audioList = listOfNotNull(defaultAudio) + audioOptions.filter { it != defaultAudio }
             LazyColumn(Modifier.fillMaxWidth()) {
                 if (tab == 0) {
                     if (videoOptions.isEmpty()) item { Text(empty, Modifier.padding(16.dp)) }
-                    items(videoOptions, key = { "${it.spec.height}-${it.spec.fps}-${it.spec.codec}" }) { option ->
+                    items(videoList, key = { "${it.spec.height}-${it.spec.fps}-${it.spec.codec}" }) { option ->
                         val spec = option.spec
                         ListItem(
+                            overlineContent = if (option == defaultVideo) ({ Text(defaultLabel) }) else null,
                             headlineContent = { Text(qualityLabel(spec.height, spec.fps)) },
                             supportingContent = { Text(listOfNotNull(codecLabel(spec.codec), size(option.estimatedBytes)).joinToString(" · ")) },
                             modifier = Modifier.clickable { onVideo(option) },
@@ -72,10 +79,11 @@ fun DownloadSheet(
                     }
                 } else {
                     if (audioOptions.isEmpty()) item { Text(empty, Modifier.padding(16.dp)) }
-                    items(audioOptions, key = { it.spec.format.name }) { option ->
+                    items(audioList, key = { it.spec.format.name }) { option ->
                         val format = option.spec.format
                         val original = format == AudioDownloadFormat.M4A_ORIGINAL || format == AudioDownloadFormat.OPUS_ORIGINAL
                         ListItem(
+                            overlineContent = if (option == defaultAudio) ({ Text(defaultLabel) }) else null,
                             headlineContent = { Text(audioLabel(format)) },
                             supportingContent = {
                                 Text(listOfNotNull(if (original) originalNote else convertNote, size(option.estimatedBytes)).joinToString(" · "))

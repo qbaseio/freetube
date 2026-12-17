@@ -42,6 +42,7 @@ import io.qbase.freetube.core.model.Subscription
 import io.qbase.freetube.ui.components.Avatar
 import io.qbase.freetube.ui.components.BrowseActions
 import io.qbase.freetube.ui.components.FullScreenLoading
+import io.qbase.freetube.ui.components.SettingsButton
 import io.qbase.freetube.ui.components.VideoThumbnail
 import io.qbase.freetube.ui.components.videoCountText
 import io.qbase.freetube.ui.library.PlaylistNameDialog
@@ -54,6 +55,7 @@ fun LibraryScreen(
     onOpenHistory: () -> Unit,
     onOpenSubscriptions: () -> Unit,
     onOpenPlaylist: (Long) -> Unit,
+    onOpenSettings: () -> Unit,
     viewModel: LibraryViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -70,7 +72,11 @@ fun LibraryScreen(
         )
     }
 
-    Scaffold(topBar = { TopAppBar(title = { Text(stringResource(R.string.nav_library)) }) }) { padding ->
+    Scaffold(
+        topBar = {
+            TopAppBar(title = { Text(stringResource(R.string.nav_library)) }, actions = { SettingsButton(onOpenSettings) })
+        },
+    ) { padding ->
         if (!state.loaded) {
             FullScreenLoading()
             return@Scaffold

@@ -104,4 +104,35 @@ class DownloadSelectionTest {
         assertEquals("https://i.ytimg.com/vi/abc/hqdefault.jpg", jpegThumbnailUrl("https://i.ytimg.com/vi_webp/abc/hqdefault.webp"))
         assertEquals("https://i.ytimg.com/vi/abc/hq720.jpg?sqp=x", jpegThumbnailUrl("https://i.ytimg.com/vi/abc/hq720.jpg?sqp=x"))
     }
+
+    private fun opt(height: Int, fps: Int, codec: VideoCodecFamily) = VideoDownloadOption(DownloadSpec.Video(height, fps, codec), null)
+
+    @Test
+    fun `default video picks the highest height within the limit, in the preferred codec`() {
+        val options = listOf(
+            opt(2160, 30, VideoCodecFamily.VP9),
+            opt(1080, 60, VideoCodecFamily.VP9),
+            opt(1080, 30, VideoCodecFamily.H264),
+            opt(1080, 60, VideoCodecFamily.AV1),
+            opt(720, 30, VideoCodecFamily.H264),
+        )
+        assertEquals(opt(1080, 30, VideoCodecFamily.H264), defaultVideoOption(options, 1080, VideoCodecFamily.H264))
+        assertEquals(opt(1080, 60, VideoCodecFamily.AV1), defaultVideoOption(options, 1440, VideoCodecFamily.AV1))
+        // 720p has no VP9: the most compatible codec there.
+        assertEquals(opt(720, 30, VideoCodecFamily.H264), defaultVideoOption(options, 720, VideoCodecFamily.VP9))
+    }
+
+    @Test
+    fun `default video falls back to the smallest when every option is taller`() {
+        val options = listOf(opt(1080, 30, VideoCodecFamily.H264), opt(720, 30, VideoCodecFamily.VP9), opt(720, 30, VideoCodecFamily.H264))
+        assertEquals(opt(720, 30, VideoCodecFamily.H264), defaultVideoOption(options, 144, VideoCodecFamily.H264))
+        assertNull(defaultVideoOption(emptyList(), 1080, VideoCodecFamily.H264))
+    }
+
+    @Test
+    fun `default audio is the chosen format, else the first offered`() {
+        val options = listOf(AudioDownloadFormat.M4A_ORIGINAL, AudioDownloadFormat.MP3_192).map { AudioDownloadOption(DownloadSpec.Audio(it), null) }
+        assertEquals(AudioDownloadFormat.MP3_192, defaultAudioOption(options, AudioDownloadFormat.MP3_192)?.spec?.format)
+        assertEquals(AudioDownloadFormat.M4A_ORIGINAL, defaultAudioOption(options, AudioDownloadFormat.OPUS_ORIGINAL)?.spec?.format)
+    }
 }

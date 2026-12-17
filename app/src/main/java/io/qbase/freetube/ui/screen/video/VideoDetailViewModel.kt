@@ -26,6 +26,12 @@ import io.qbase.freetube.download.AudioDownloadOption
 import io.qbase.freetube.download.DownloadSpec
 import io.qbase.freetube.download.VideoDownloadOption
 import io.qbase.freetube.download.audioDownloadOptions
+import io.qbase.freetube.download.defaultAudioOption
+import io.qbase.freetube.download.defaultVideoOption
+import io.qbase.freetube.data.prefs.SettingsRepository
+import io.qbase.freetube.player.SleepTimer
+import io.qbase.freetube.player.VideoCodecFamily
+import kotlinx.coroutines.flow.first
 import io.qbase.freetube.download.storage.DownloadFolder
 import io.qbase.freetube.download.videoDownloadOptions
 import io.qbase.freetube.player.PlayerConnection
@@ -48,6 +54,9 @@ sealed interface VideoDetailUiState {
         val playable: Boolean,
         val videoDownloads: List<VideoDownloadOption>,
         val audioDownloads: List<AudioDownloadOption>,
+        /** The options the download defaults in Settings pick; shown first in the sheet. */
+        val defaultVideoDownload: VideoDownloadOption? = null,
+        val defaultAudioDownload: AudioDownloadOption? = null,
     ) : VideoDetailUiState
 }
 
@@ -68,6 +77,7 @@ class VideoDetailViewModel @Inject constructor(
     private val folder: DownloadFolder,
     private val subscriptions: SubscriptionRepository,
     private val history: HistoryRepository,
+    private val settings: SettingsRepository,
 ) : ViewModel() {
 
     private val videoId = savedStateHandle.toRoute<VideoRoute>().id
@@ -76,6 +86,9 @@ class VideoDetailViewModel @Inject constructor(
     val state: StateFlow<VideoDetailUiState> = _state.asStateFlow()
 
     val controller: StateFlow<MediaController?> = playerConnection.controller
+    val sleepTimer: StateFlow<SleepTimer> = playerConnection.sleepTimer
+
+    fun setSleepTimer(minutes: Int) = playerConnection.setSleepTimer(minutes)
 
     private val _events = Channel<VideoDetailEvent>(Channel.BUFFERED)
     val events: Flow<VideoDetailEvent> = _events.receiveAsFlow()
@@ -122,11 +135,20 @@ class VideoDetailViewModel @Inject constructor(
                     }
                     val streams = result.value.streams
                     val duration = result.value.summary.durationSec
+                    val videoOptions = videoDownloadOptions(streams, duration)
+                    val audioOptions = audioDownloadOptions(streams, duration)
+                    val prefs = settings.settings.first()
                     VideoDetailUiState.Loaded(
                         result.value,
                         playable,
-                        videoDownloadOptions(streams, duration),
-                        audioDownloadOptions(streams, duration),
+                        videoOptions,
+                        audioOptions,
+                        defaultVideoOption(
+                            videoOptions,
+                            prefs.downloadDefaultVideoHeight,
+                            VideoCodecFamily.valueOf(prefs.downloadPreferredVideoCodec.name),
+                        ),
+                        defaultAudioOption(audioOptions, prefs.downloadDefaultAudioFormat),
                     )
                 }
                 is Outcome.Failure -> VideoDetailUiState.Error(result.error)
