@@ -20,6 +20,10 @@ data class Settings(
     val downloadWifiOnly: Boolean = false,
     val downloadEmbedThumbnail: Boolean = true,
     val downloadEmbedMetadata: Boolean = true,
+    /** The download sheet's default **Save to** playlist; null for Unsorted (DESIGN.md §6.8). */
+    val downloadLastPlaylist: String? = null,
+    /** Order of the files in a download playlist. */
+    val downloadPlaylistSort: PlaylistSort = PlaylistSort.NAME,
     val sponsorBlockEnabled: Boolean = false,
     /** What to do with each SponsorBlock category (DESIGN.md §14.3). */
     val sponsorBlockActions: Map<SegmentCategory, SegmentAction> = SponsorBlockDefaults.ACTIONS,
@@ -48,6 +52,9 @@ enum class AudioDownloadFormat {
 }
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
+
+/** [NAME]: natural order of file names ("#2" before "#10"); [NEWEST]: last modified first (DESIGN.md §6.8). */
+enum class PlaylistSort { NAME, NEWEST }
 
 /** Stored as `sponsor=AUTO_SKIP,intro=SHOW_BUTTON,…`; missing or unknown entries take the default. */
 fun encodeSegmentActions(actions: Map<SegmentCategory, SegmentAction>): String =

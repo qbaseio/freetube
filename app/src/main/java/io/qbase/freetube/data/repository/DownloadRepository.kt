@@ -29,7 +29,8 @@ class DownloadRepository @Inject constructor(
 ) {
     val downloads: Flow<List<DownloadEntity>> = dao.observeAll()
 
-    suspend fun enqueue(video: VideoSummary, spec: DownloadSpec, estimatedBytes: Long?): Long {
+    /** Queues a download into [playlist], a folder name in Download/FreeTube; every download has one (DESIGN.md §6.8). */
+    suspend fun enqueue(video: VideoSummary, spec: DownloadSpec, estimatedBytes: Long?, playlist: String): Long {
         val now = System.currentTimeMillis()
         val id = dao.insert(
             DownloadEntity(
@@ -43,6 +44,7 @@ class DownloadRepository @Inject constructor(
                 status = DownloadStatus.QUEUED,
                 createdAt = now,
                 updatedAt = now,
+                playlist = playlist,
             ),
         )
         scheduler.schedule(id, estimatedBytes)

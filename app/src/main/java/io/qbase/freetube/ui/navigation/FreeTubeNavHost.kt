@@ -50,6 +50,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
+import io.qbase.freetube.player.MediaItems
 import io.qbase.freetube.player.PlayerConnection
 import io.qbase.freetube.ui.player.LocalFullscreen
 import io.qbase.freetube.ui.player.MiniPlayer
@@ -59,6 +60,7 @@ import io.qbase.freetube.ui.components.BrowseActions
 import io.qbase.freetube.ui.screen.channel.ChannelScreen
 import io.qbase.freetube.ui.screen.debug.ExtractorDebugScreen
 import io.qbase.freetube.ui.screen.home.HomeScreen
+import io.qbase.freetube.ui.screen.downloads.DownloadPlaylistScreen
 import io.qbase.freetube.ui.screen.downloads.DownloadsScreen
 import io.qbase.freetube.ui.screen.library.HistoryScreen
 import io.qbase.freetube.ui.screen.library.LibraryScreen
@@ -85,6 +87,9 @@ import kotlinx.serialization.Serializable
 @Serializable data object DownloadsRoute
 @Serializable data object LibraryRoute
 @Serializable data object LogsRoute
+
+/** A download playlist in the Downloads tab (DESIGN.md §6.8): its folder name, null for Unsorted. */
+@Serializable data class DownloadPlaylistRoute(val name: String? = null)
 
 // Browse destinations, available inside every browsing tab.
 @Serializable data class VideoRoute(val id: String)
@@ -254,7 +259,7 @@ fun FreeTubeNavHost(
                     MiniPlayerSlot(
                         player = player,
                         hiddenForVideoId = playingPageOpen,
-                        onOpen = actions.openVideo,
+                        onOpen = { id -> if (MediaItems.isVideoId(id)) actions.openVideo(id) },
                         onOpenQueue = { showQueue = true },
                         onClose = playerConnection::stop,
                     )
@@ -297,8 +302,9 @@ fun FreeTubeNavHost(
                 }
                 navigation<DownloadsGraph>(startDestination = DownloadsRoute) {
                     composable<DownloadsRoute> {
-                        DownloadsScreen()
+                        DownloadsScreen(onOpenPlaylist = { navController.navigate(DownloadPlaylistRoute(it)) })
                     }
+                    composable<DownloadPlaylistRoute> { DownloadPlaylistScreen(onBack = navController::popBackStack) }
                 }
                 navigation<LibraryGraph>(startDestination = LibraryRoute) {
                     composable<LibraryRoute> {

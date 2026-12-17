@@ -14,6 +14,7 @@ import io.qbase.freetube.download.ffmpeg.TagMetadata
 import io.qbase.freetube.download.storage.DownloadExporter
 import io.qbase.freetube.download.storage.DownloadFileNames
 import io.qbase.freetube.download.storage.FolderAccessLostException
+import io.qbase.freetube.download.storage.exportPlaylist
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import java.io.File
@@ -68,9 +69,11 @@ class DownloadEngine(
             val output = processedOutput(dir) ?: produce(download, dir, onProgress)
             checkStillWanted(id)
             onProgress(DownloadProgress(download.title, DownloadStatus.PROCESSING, null))
+            // Read the row again: the playlist may have been renamed while the download ran (§6.8).
+            val playlist = exportPlaylist(dao.get(id) ?: download)
             val exported = exporter.export(
                 output,
-                DownloadFileNames.subfolder(download.kind == DownloadKind.VIDEO),
+                playlist,
                 DownloadFileNames.fileName(download.title, download.videoId, output.extension),
             )
             dao.setCompleted(id, exported.uri, exported.name, exported.size, clock())

@@ -119,6 +119,7 @@ class PlayerConnection @Inject constructor(
     fun playAll(videos: List<VideoSummary>, startIndex: Int = 0) {
         if (videos.isEmpty()) return
         val controller = _controller.value ?: return
+        controller.shuffleModeEnabled = false // a downloaded playlist may have turned it on
         controller.setMediaItems(videos.map(MediaItems::of), startIndex.coerceIn(videos.indices), C.TIME_UNSET)
         controller.prepare()
         controller.play()
@@ -154,21 +155,19 @@ class PlayerConnection @Inject constructor(
      * Plays a downloaded file. The media id stays the video id, so the video page and mini player treat it
      * as that video; the service plays [fileUri] instead of resolving streams.
      */
-    fun playFile(videoId: String, title: String, channel: String, thumbnailUrl: String?, fileUri: Uri) {
+    fun playFile(videoId: String, title: String, channel: String, thumbnailUrl: String?, fileUri: Uri) =
+        playFiles(listOf(LocalFile(videoId, title, channel, thumbnailUrl, null, fileUri)))
+
+    /**
+     * Replaces the queue with downloaded files and plays from [startIndex] (a download playlist's Play all,
+     * DESIGN.md §6.8). With [shuffle], the player's shuffle mode is on and playback starts at a random file.
+     */
+    fun playFiles(files: List<LocalFile>, startIndex: Int = 0, shuffle: Boolean = false) {
+        if (files.isEmpty()) return
         val controller = _controller.value ?: return
-        controller.setMediaItem(
-            MediaItem.Builder()
-                .setMediaId(videoId)
-                .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(fileUri).build())
-                .setMediaMetadata(
-                    MediaMetadata.Builder()
-                        .setTitle(title)
-                        .setArtist(channel)
-                        .setArtworkUri(thumbnailUrl?.toUri())
-                        .build(),
-                )
-                .build(),
-        )
+        val start = if (shuffle) files.indices.random() else startIndex.coerceIn(files.indices)
+        controller.shuffleModeEnabled = shuffle
+        controller.setMediaItems(files.map(LocalFile::toMediaItem), start, C.TIME_UNSET)
         controller.prepare()
         controller.play()
     }
@@ -190,4 +189,30 @@ class PlayerConnection @Inject constructor(
             clearMediaItems()
         }
     }
+}
+
+/**
+ * A downloaded file to play. [mediaId] is the video id when the file has one (history and SponsorBlock then work
+ * as for the video), otherwise [MediaItems.fileMediaId].
+ */
+data class LocalFile(
+    val mediaId: String,
+    val title: String,
+    val artist: String?,
+    val artworkUri: String?,
+    val durationMs: Long?,
+    val uri: Uri,
+) {
+    fun toMediaItem(): MediaItem = MediaItem.Builder()
+        .setMediaId(mediaId)
+        .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(uri).build())
+        .setMediaMetadata(
+            MediaMetadata.Builder()
+                .setTitle(title)
+                .setArtist(artist)
+                .setArtworkUri(artworkUri?.toUri())
+                .setDurationMs(durationMs)
+                .build(),
+        )
+        .build()
 }

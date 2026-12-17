@@ -349,6 +349,7 @@ class PlaybackService : MediaSessionService() {
 
     private fun saveHistory(item: MediaItem? = player.currentMediaItem, positionMs: Long = player.currentPosition) {
         item ?: return
+        if (!MediaItems.isVideoId(item.mediaId)) return // a file without a video id isn't a video to remember
         val video = MediaItems.toVideo(item)
         if (video.title.isBlank()) return
         scope.launch { history.record(video, positionMs) }

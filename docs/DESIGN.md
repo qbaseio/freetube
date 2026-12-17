@@ -1,6 +1,6 @@
 # FreeTube for Android — Design Document
 
-Status: Draft v0.3 · Last updated: 2026-12-16
+Status: Draft v0.5 · Last updated: 2026-12-17
 
 ## 1. Overview
 
@@ -112,7 +112,7 @@ io.qbase.freetube
 │   ├── DownloadScheduler.kt       // enqueue/cancel/pause
 │   ├── ChunkedHttpDownloader.kt   // ranged, resumable HTTP
 │   ├── ffmpeg/                    // FfmpegRunner, command builders, progress parser
-│   └── storage/                   // download-folder grant (SAF) + export
+│   └── storage/                   // Download/FreeTube grant (SAF), export, playlist folders (§6.7–6.8)
 └── ui/
     ├── theme/
     ├── navigation/
@@ -228,6 +228,7 @@ When the user taps **Download**, a bottom sheet offers:
 - **Audio only**:
   - *Original* (no re-encode): M4A/AAC ~128 kbps or WebM/Opus ~50/70/160 kbps, whatever the source offers. Fast, lossless.
   - *Converted*: MP3 (128/192/256/320 kbps), AAC/M4A (96/128/192/256 kbps), Opus (64/96/128/160 kbps). Transcoded by ffmpeg. The UI notes that upsampling above the source bitrate does not add quality.
+- **Save to** (M9): the download playlist the file goes into, an existing one or a new one. Since M10 a playlist is required (§6.8).
 - Options: embed thumbnail as cover art (audio), embed metadata (title, artist=channel, date), save subtitles (v1.1).
 - **Defaults** (M6): the sheet lists first, labelled *Default*, the video option the Settings defaults pick (`defaultVideoOption`: the highest height up to `download.defaultVideoHeight`, in `download.preferredVideoCodec` if that height has it, else the most compatible codec; the smallest option if all are taller) and the audio option in `download.defaultAudioFormat` (else the original M4A).
 
@@ -295,7 +296,8 @@ DownloadJobService.onStartJob ─► waits for a free slot ─► DownloadEngine
                  • audio original: -c copy into M4A or Opus
                  • audio convert:  libmp3lame / aac / libopus at the chosen bitrate, cover art if the format can carry it
   4. Export    : copy the output into the user's folder (§6.7) through DocumentFile.createFile +
-                 ContentResolver.openOutputStream, in Video/ or Audio/; store the document Uri in Room
+                 ContentResolver.openOutputStream, into the download's playlist folder (§6.8; the
+                 folder is created if missing); store the document Uri in Room
   5. Cleanup   : mark COMPLETED, delete cache/dl/<id>, post the completion notification
 ```
 
@@ -329,26 +331,150 @@ downloads(
   status (QUEUED|WAITING_FOR_NETWORK|RESOLVING|DOWNLOADING|PROCESSING|PAUSED|COMPLETED|FAILED|CANCELED),
   video_bytes_done, video_bytes_total, audio_bytes_done, audio_bytes_total,
   process_progress REAL, output_uri, output_name, output_size,
-  error_kind (DownloadError), error_message, retry_count, created_at, updated_at
+  error_kind (DownloadError), error_message, retry_count, created_at, updated_at,
+  playlist TEXT NULL                       -- M9: target playlist folder name (§6.8); NULL only in rows from before M10
 )
 ```
 
-Added in database version 2 with an `AutoMigration(1 → 2)`. Status writes from a running job use `setStatusIfRunning`, which never overwrites PAUSED or CANCELED set by the user meanwhile.
+Added in database version 2 with an `AutoMigration(1 → 2)`. M9 adds the `playlist` column in version 4 (`AutoMigration(3 → 4)`, existing rows get NULL; `MigrationTest` covers it). Status writes from a running job use `setStatusIfRunning`, which never overwrites PAUSED or CANCELED set by the user meanwhile.
 
 ### 6.7 Download folder and storage permission
 
-Downloads go into **a separate folder the user picks**, not into the shared Movies and Music collections. The app gets access to that folder through the Storage Access Framework:
+Downloads go into **one fixed folder, `Download/FreeTube`**, on the device's main storage, never into the shared Movies and Music collections. Each download playlist is a folder inside it (§6.8), so every download ends up at `Download/FreeTube/<playlist>/<file>`. Since M10 the folder is fixed. Before, the user could pick any folder. The app gets access to it through the Storage Access Framework:
 
-1. **First download**: before enqueuing, if no folder has been granted yet, show a short explanation ("FreeTube needs a folder to save downloads. We suggest Download/FreeTube."). Then launch the system folder picker (`ActivityResultContracts.OpenDocumentTree`), opened at `Download/` when possible.
-2. **Persist the grant**: call `contentResolver.takePersistableUriPermission(uri, READ | WRITE)` and store the tree Uri in DataStore (`download.folderUri`). The grant survives reboots and app updates.
-3. **Layout inside the folder**: `Video/` and `Audio/` subfolders, created on demand. File names are `<title> [<videoId>].<ext>`, with characters that are illegal in file names replaced.
-4. **Lost access**: before each export, check `contentResolver.persistedUriPermissions` and that the folder still exists. If the grant is gone (the user revoked it or deleted the folder), mark the download `FAILED` with `FOLDER_ACCESS_LOST`. The Downloads screen then shows a banner, its header says the folder can't be accessed, and Retry opens the folder picker. After a new folder is granted, every download that failed this way is retried. The processed file is not lost: it stays in the cache until it has been exported or the download is canceled.
-5. **Change folder**: the folder button on the Downloads screen re-runs the picker (Settings gets the same entry in M6). Existing downloads stay where they are, and only new downloads use the new folder.
-6. **Name clashes**: if a file with the same name exists (the same video in another quality), the documents provider adds ` (1)`, ` (2)`, … to the new name.
+1. **First download**: before enqueuing, if the app has no access to `Download/FreeTube` yet, show a short explanation: "FreeTube saves downloads in Download/FreeTube, one folder per playlist. Tap *Use this folder*, then *Allow*." Then:
+   - **Create the folder**: the app creates `Download/FreeTube` itself with the plain file API (`File(getExternalStoragePublicDirectory(DIRECTORY_DOWNLOADS), "FreeTube").mkdirs()`). Apps may create folders in `Download/` without a permission, and this touches no MediaStore collection.
+   - **Open the picker inside it**: launch the system folder picker (`ActivityResultContracts.OpenDocumentTree`) at `primary:Download/FreeTube`, so the user only confirms.
+   - **If creating it failed** (an OEM build that refuses), the picker opens at `Download/` and the explanation instead asks the user to tap *New folder* and name it "FreeTube".
+   - The picker cannot grant the root of `Download/` itself (Android 11+ refuses it). That is why there is one granted folder with the playlists inside it, rather than playlists directly under `Download/`.
+2. **Only Download/FreeTube is accepted**: `DownloadFolder.grant` checks the picked tree first.
+   - `isFreeTubeFolder(authority, treeDocumentId)` (pure, tested) accepts only the external storage provider's `primary:Download/FreeTube`, ignoring case and a trailing slash.
+   - Any other folder, including one on an SD card, is refused. Its permission is not kept, and the user sees "FreeTube saves downloads only in Download/FreeTube" with *Choose folder* to try again.
+   - One composable, `rememberFreeTubeFolderGrant`, runs this whole flow (explain, create, pick, refuse and retry) for the video page, the Downloads tab and Settings.
+3. **Persist the grant**: call `contentResolver.takePersistableUriPermission(uri, READ | WRITE)` and store the tree Uri in DataStore (`download.folderUri`). The grant survives reboots and app updates.
+4. **Layout inside the folder**: one subfolder per download playlist, with video and audio files flat inside it (§6.8). New downloads always go into a playlist. Files directly in `Download/FreeTube` (added by hand, or from before M10) are listed as **Unsorted**. Before M9 the layout was `Video/` and `Audio/` subfolders; those read as two playlists. File names are `<title> [<videoId>].<ext>`, with characters that are illegal in file names replaced.
+5. **Lost access**: before each export, check `contentResolver.persistedUriPermissions` and that the folder still exists. If the grant is gone (the user revoked it or deleted the folder), mark the download `FAILED` with `FOLDER_ACCESS_LOST`.
+   - The Downloads screen then shows a banner, its header says the folder can't be accessed, and Retry runs the grant flow (point 1).
+   - After access is granted again, every download that failed this way is retried. The processed file is not lost: it stays in the cache until it has been exported or the download is canceled.
+   - `isUsable()` also requires the stored folder to be `Download/FreeTube`, so an install still set to another folder from before M10 shows the same banner and must grant `Download/FreeTube` before it can download again.
+6. **No folder choice**: the Downloads screen and Settings no longer offer "Change download folder".
+   - They show the fixed path, plus **Grant access** while access is missing.
+   - Downloads made before M10 in another folder stay where they are. The app keeps that folder's grant (it never releases one) and lists them in an **Earlier folder** section while the grant lasts (§6.8). Nothing is moved.
+7. **Name clashes**: if a file with the same name exists (the same video in another quality), the documents provider adds ` (1)`, ` (2)`, … to the new name.
 
 Why SAF and not "All files access" (`MANAGE_EXTERNAL_STORAGE`): the folder picker is the system's permission prompt for this exact case. It grants access to one folder only, needs no special manifest permission, and works the same on every device. "All files access" would grant much more than the app needs.
 
-Offline playback: the Downloads screen passes the stored document Uri to `PlaybackService` through `MediaItem.RequestMetadata.mediaUri`. The service plays it with a local data source, and only accepts a Uri that lies inside the granted download folder, because the service is exported and must not open arbitrary content Uris for other apps. It plays in the background like any other item.
+Why a fixed folder: every download is in one predictable place that the user, a file manager and other media players can find, organised by playlist. The cost is that downloads can't go to an SD card.
+
+Offline playback: the Downloads screen passes the stored document Uri to `PlaybackService` through `MediaItem.RequestMetadata.mediaUri`. The service plays it with a local data source, and only accepts a Uri that lies inside a granted download folder, because the service is exported and must not open arbitrary content Uris for other apps. It plays in the background like any other item.
+
+### 6.8 Download playlists (M9)
+
+Downloads are organised into playlists, and **each playlist is a folder** inside `Download/FreeTube` (§6.7). Since M10 every new download goes into a playlist. The folder tree is the source of truth, so what the app shows matches what a file manager or another media player sees.
+
+```
+Download/FreeTube/                        ← the granted folder (§6.7)
+├── Kiem-chuc-dai-hoang/                  ← playlist "Kiem-chuc-dai-hoang"
+│   ├── [Dịch chuẩn] #1 Kiếm chúc … [abc123].m4a
+│   └── [Dịch chuẩn] #2 Kiếm chúc … [def456].m4a
+├── Lofi mix/
+│   └── … [ghi789].mp4
+└── a loose file [jkl012].mp3             ← "Unsorted": files directly in the folder (none are added since M10)
+```
+
+**Rules**
+
+- A playlist is a direct subfolder of the granted folder. Its video and audio files sit flat inside it: there is no `Video/`/`Audio/` split, so a music or audiobook player sees one ordered folder. There is only one level; folders inside a playlist folder are ignored.
+- Folders from before M9 (`Video/`, `Audio/`) show up as playlists named "Video" and "Audio". Nothing is moved or migrated.
+- Files directly in the granted folder form **Unsorted**, shown only when it has files. It can't be renamed or deleted, and since M10 nothing is saved or moved into it. Its files can be moved into a playlist or deleted.
+- The playlist name is the folder name. `DownloadFileNames.folderName` (pure, tested) cleans a typed name:
+  - characters illegal in file names are replaced, as for file names, and whitespace is collapsed;
+  - leading and trailing dots and spaces are trimmed;
+  - the result is at most 255 UTF-8 bytes, and is never empty, `.` or `..`.
+  Names compare case-insensitively (FAT/exFAT SD cards are), so typing an existing name reuses that folder.
+- Download playlists are separate from Library's local playlists (§5.4): those list online videos stored in Room; these are files on disk.
+- The same video can be in several playlists, as separate files. If the chosen playlist already holds a file of the same video id, the sheet says "This video is already in this playlist." but still allows the download (`alreadyInPlaylist`, pure, tested); a name clash gets the provider's ` (1)` (§6.7).
+
+**Choosing the playlist (download sheet, §6.2)**
+
+- Below the quality options, a **Save to** row opens a dropdown:
+  - the existing playlists, from the last scan;
+  - **New playlist…**, a text field.
+  Since M10 there is no "No playlist" entry.
+- The list is `saveToChoices` (pure, tested): the scanned folders plus the playlists that unfinished downloads will create, so a second download into a just-created playlist finds it.
+- It defaults to the playlist used last (`download.lastPlaylist`, `defaultSaveTo`) if it is still offered. Renaming or deleting that playlist in the app updates the setting.
+- With no playlist chosen, the quality options are disabled and the row says "Choose a playlist first". If there are no playlists at all, tapping the row opens **New playlist…** directly.
+- Opening the sheet rescans the folder.
+- At enqueue, the choice is stored in `downloads.playlist`, never NULL since M10 (`DownloadRepository.enqueue` takes a non-null name). A new playlist's folder is created at export, so cancelling the download doesn't leave an empty folder.
+- If the app has no access to `Download/FreeTube` yet, the grant step (§6.7) runs first. The dropdown then offers only New playlist.
+
+**Export**
+
+- `DownloadExporter.export(source, playlist, displayName)` takes a non-null playlist. It finds the playlist folder (case-insensitively) or creates it, then writes the file as before.
+- A download queued before M10 with no playlist (NULL) is exported into "Video" or "Audio" by its kind (`exportPlaylist(row)`, pure, tested), the playlists M9 made of the old layout. Nothing is ever written directly into `Download/FreeTube`.
+- If the folder was deleted or renamed outside the app meanwhile, the export creates it again under the stored name.
+- A rename through the app also updates `downloads.playlist` of unfinished rows, so they export into the renamed folder.
+- `DownloadEngine` stays free of Android calls: it only passes the playlist name through.
+
+**Scanning (`DownloadLibrary`, in `download/storage/`)**
+
+- It lists the granted folder with `DocumentsContract.buildChildDocumentsUriUsingTree`: one query for the folder itself, then one per playlist folder. Each query reads only the document id, display name, MIME type, size and last-modified columns. Don't use `DocumentFile.listFiles()`: it runs another query for every property of every file.
+- Files with a `video/*` or `audio/*` MIME type count; other files are ignored.
+- It runs on `@IoDispatcher`. The result is kept in memory and refreshed:
+  - when the Downloads tab or a playlist page resumes;
+  - when a download completes;
+  - after every change the app makes;
+  - on pull to refresh.
+- A missing or revoked grant gives the same folder-problem state as today (§6.7 point 4).
+
+**Matching files with Room**
+
+- `mergeScan(scan, rows, sort)` (pure, tested) joins the scanned files with completed `downloads` rows.
+  - It matches first by document id, then by the video id in the file name. `DownloadFileNames.videoId(name)` parses the trailing ` [id]` before the extension, ignoring a provider's ` (1)` suffix.
+  - The same video can be in several files (other qualities, other playlists), so every file/row pair with the same video id is scored, and the best pairs are taken first: the same file name (a folder renamed or moved), then the same extension, then the same folder.
+  - This survives renames and moves made outside the app. When a row's file has moved, its `output_uri` is updated.
+- How a file is shown:
+  - a matched file shows the row's thumbnail, channel and duration;
+  - an unmatched file with a video id shows that video's YouTube thumbnail;
+  - a file without an id shows its name and a generic audio or video icon.
+- Rows with no file:
+  - a completed row whose file was in a scanned folder (the granted folder or one playlist folder below it) and is gone was deleted outside the app. Its row is removed. Document ids are compared as paths, as the external storage provider makes them; a provider with opaque ids never has its rows removed this way.
+  - rows under an earlier folder (§6.7 point 6) are listed in an **Earlier folder** section while that grant lasts.
+- A scan that fails part way (for example because the grant was revoked) changes nothing in the table.
+- **Order**: playlists are sorted by name, with Unsorted last. Items within a playlist are in natural order of their file names by default (`NaturalOrder`, pure, tested). It compares digit runs as numbers and ignores case, so "#2" comes before "#10". `download.playlistSort` switches to newest first, by last-modified time.
+
+**Downloads tab**
+
+- **Top bar**:
+  - the title and "Saving to Download/FreeTube";
+  - **Grant access**, only while access to the folder is missing (§6.7 point 6);
+  - **+**, which creates an empty playlist (its folder is created at once).
+- **In progress**: every unfinished download (queued, running, paused or failed) with today's controls. The subtitle names its target playlist. A finished download leaves this section and appears in its playlist.
+- **Playlists**:
+  - one row per playlist: cover (the thumbnail of its first item), name, item count, total size, and a ▶ **Play all** button;
+  - ⋮ on a row: **Rename**, **Delete**.
+- Pull to refresh rescans. A bar shows while a playlist change runs, and the menus are disabled meanwhile.
+- Tapping a playlist opens its page: `DownloadPlaylistScreen` with `DownloadPlaylistViewModel`, a `DownloadPlaylistRoute(name)` in the Downloads graph (`name` null for Unsorted). The sort menu (name / newest first) is in its top bar.
+  - The header has **Play all** and **Shuffle**, then the items in order.
+  - Tapping an item plays the playlist from that item.
+  - ⋮ on an item: **Move to playlist…**, **Delete file**.
+
+**Playback**
+
+- Play all queues the playlist's files through `PlayerConnection.playFiles(items, startIndex)`. It generalises `playFile`: the same `RequestMetadata.mediaUri` path and the same granted-folder check in `PlaybackService` (§6.7).
+- The media id is the video id when the file name has one, so history records it as for `playFile`. Otherwise it is `file:<document id>`, and `PlaybackService` skips history, SponsorBlock and auto-play of related videos for that item.
+- Shuffle turns on the player's shuffle mode and starts at a random file. Play all (and a YouTube playlist's Play all) turns it off again.
+- The mini player and the queue sheet open no page for an item without a video id.
+- Like any offline item, it keeps playing with the screen off (§7.2).
+
+**Changes made in the app**
+
+- **Rename playlist**: `DocumentsContract.renameDocument` on the folder. The documents inside get new Uris, so a rescan follows and re-matches the rows (above).
+- **Delete playlist**: a dialog confirms and shows the item count. Deleting the folder deletes its files (`deleteDocument` is recursive for a directory) and removes their completed rows. Since M10 a playlist that unfinished downloads still target can't be deleted: the app says "Cancel or finish its downloads first" (`ChangeResult.HAS_DOWNLOADS`).
+- **Move file**: to another playlist or a new one, never to Unsorted (since M10). `DocumentsContract.moveDocument(file, fromFolder, toFolder)`. If the provider doesn't support moving (no `FLAG_SUPPORTS_MOVE`, as on some SD-card providers), the file is copied and then deleted. A name clash gets the provider's ` (1)` suffix.
+- **Delete file**: as today (§6.7), and the row is removed.
+- `DownloadLibrary` runs one scan or change at a time (a mutex), and looks up and creates playlist folders under the same lock as exports, so two downloads finishing into a new playlist don't create "Name" and "Name (1)".
+- While a change runs, the page shows progress and blocks other changes.
 
 ---
 
@@ -477,10 +603,12 @@ No storage permission goes in the manifest: access to the download folder is gra
 | `playback.backgroundMode` | AUDIO_ONLY (disable video track when not visible); KEEP_VIDEO keeps loading video with the screen off |
 | `playback.keepPlayingOnTaskRemoved` | true |
 | `playback.autoplayRelated` | false |
-| `download.folderUri` | unset (the folder picker runs on first download) |
+| `download.folderUri` | unset (the grant flow runs on first download). Since M10 always the tree Uri of `Download/FreeTube` (§6.7) |
 | `download.defaultVideoHeight` | 1080 |
 | `download.preferredVideoCodec` | H264 (max compatibility) |
 | `download.defaultAudioFormat` | M4A_ORIGINAL |
+| `download.lastPlaylist` | unset (M9: the sheet's default **Save to** playlist; since M10 unset means none is preselected, §6.8) |
+| `download.playlistSort` | NAME (natural order of file names); NEWEST by last-modified (M9, §6.8) |
 | `download.maxConcurrent` | 2 |
 | `download.wifiOnly` | false |
 | `download.embedThumbnail` / `embedMetadata` | true / true |
@@ -494,7 +622,7 @@ No storage permission goes in the manifest: access to the download folder is gra
 
 ## 11. Testing strategy
 
-- **Unit**: ffmpeg command builders (pure functions: spec → args), ffmpeg progress parser, stream-selection logic (spec + `StreamSet` → chosen streams), domain mappers (use NewPipe fixtures), and the download state machine. Since M8 also the logcat line parser, the log filter, log redaction, the copy text and `LogCollector` (ring buffer, batching, stop) with a fake `LogSource`.
+- **Unit**: ffmpeg command builders (pure functions: spec → args), ffmpeg progress parser, stream-selection logic (spec + `StreamSet` → chosen streams), domain mappers (use NewPipe fixtures), and the download state machine. Since M8 also the logcat line parser, the log filter, log redaction, the copy text and `LogCollector` (ring buffer, batching, stop) with a fake `LogSource`. Since M9 also `DownloadFileNames.folderName` and `videoId`, `NaturalOrder`, and `mergePlaylist` (matching by Uri and by video id, moved files, deleted files, unmatched files).
 - **Integration (Robolectric/instrumented)**: Room DAOs, `ChunkedHttpDownloader` against `MockWebServer` (ranges, 403 → refresh, resume), and `FfmpegRunner` on device with small fixture files in `androidTest/assets`.
 - **Manual playback checklist**: screen off for 10+ min, Doze (`adb shell dumpsys deviceidle force-idle`), swipe from recents, Bluetooth controls, headphone unplug, incoming call (audio focus), and switching between offline and online items in the queue. Since M6 also: PiP entry and its play/pause action, a sleep timer firing with the screen off, auto-play at the end of the queue, and opening shared links, all on a release build. Since M8: turning logging on and off (tab shown and hidden, logcat process started and stopped), and sharing a log file.
 - **Extractor smoke test** (CI nightly, network): resolve a few known video ids. A failure here means YouTube changed something and a NewPipeExtractor update is needed.
@@ -514,6 +642,8 @@ No storage permission goes in the manifest: access to the download folder is gra
 | M6 ✅ | Polish: PiP, sleep timer, share intents, settings, error states, licenses screen | Release APK built with R8; manual checklist passes. Done 2026-12-16 on the Android 17 emulator with an R8 release build (11.9 MB, from 18.8 MB): links opened and shared to the app open the video, channel or playlist; playback, search and the download sheet's defaults work; PiP entered from a playing video, with working pause/play actions; a 15-minute sleep timer paused playback on time with the screen off; auto-play continued with a related video. |
 | M7 ✅ | SponsorBlock (§14) | Sponsor segments auto-skip during playback, also with the screen off; segments shown on the seek bar. Done 2026-12-16 on the Android 17 emulator: a sponsor read auto-skipped with "Skipped: Sponsor · Undo", and Undo replayed it; a segment at 0:00 was skipped as the video started; with the screen off, playback jumped from a segment's start to its end; an intro showed a "Skip Intro" button; segments were drawn on the seek bar; skipping also worked in the R8 release build. |
 | M8 ✅ | In-app logs (§15): *Record app logs* setting, `LogCollector`, `EventLogger` in the player, Logging tab, share as a file | With logging on, the Logging tab shows a playing video's `EventLogger` lines and the `FreeTube` line behind a failed video; filtering by level and text works; a shared file opens in another app, with stream URLs redacted; turning logging off hides the tab and stops the logcat process. Checked on an R8 release build too. Done 2026-12-17 on the Android 17 emulator, debug and R8 release builds: turning logging on added the Logging tab and started a `logcat` child process; playing a video showed its `FreeTube` resolve line and `EventLogger` lines through to `ENDED`; level and text filters narrowed the list; Share opened the share sheet with the exported file (header plus lines); a link opened from the Logging tab opened in Home; turning logging off hid the tab and ended the `logcat` process. Redaction is covered by unit tests (no stream URL was logged in these runs). |
+| M9 ✅ | Download playlists (§6.8): **Save to** in the download sheet, one folder per playlist, a folder scan merged with Room, playlist pages with Play all / Shuffle, rename, move and delete | A download into a new playlist creates `<folder>/<name>/` holding the file. The tab lists the playlists, including pre-M9 `Video/`/`Audio/` folders and a file copied in with a file manager. Play all plays a playlist in natural order with the screen off. Rename, move and delete work and survive a rescan and an app restart. The Room v4 migration passes `MigrationTest`. Done 2026-12-17 on the Android 17 emulator, debug build: granting the M4-era `Download/FreeTube` listed its `Audio/` and `Video/` folders as playlists; a folder made with `adb` (a file manager's stand-in) showed its 3 media files in natural order (#1, #2, #10) and ignored a `.txt`; Play all queued them in that order and kept playing with the screen asleep; an MP3 into the new playlist "Zoo clips" created that folder, with `downloads.playlist` set (database version 4); the sheet warned "already in this playlist" and preselected the last playlist; rename (the row followed its file into the renamed folder), move to another playlist, delete file and delete playlist all changed the folder tree; a loose file showed as Unsorted, last; all of it held after a force-stop and restart; files without a video id were not recorded in history. `MigrationTest` (1→4, 2→4, 3→4) passes on the emulator. |
+| M10 ✅ | Fixed download folder (§6.7): downloads only to `Download/FreeTube/<playlist>`. The app creates the folder and opens the picker in it, refuses any other folder, and requires a playlist for every download | A fresh install grants `Download/FreeTube` with *Use this folder* + *Allow*. Picking another folder is refused. An install set to another folder is asked to grant `Download/FreeTube`, and its old files stay playable under Earlier folder. Every new download lands in `Download/FreeTube/<playlist>/`. A playlist with unfinished downloads can't be deleted. Done 2026-12-17 on the Android 17 emulator, debug build, upgrading an M9 install set to `Download/Old`: the Downloads tab said "No access to Download/FreeTube" and listed the old file under Earlier folder, which still played; Grant access created the missing `Download/FreeTube` with the file API (the fallback wasn't needed) and opened the picker inside it; picking `Download/Old` was refused with the explanation; *Use this folder* + *Allow* then granted it. The sheet's options stayed disabled until a playlist was chosen, and with no playlists the row opened New playlist directly; the download landed in `Download/FreeTube/Zoo/`. Deleting Zoo while a download into it waited for the network was refused, and went through after that download was canceled. Settings shows the fixed path. |
 
 ---
 
@@ -527,7 +657,9 @@ No storage permission goes in the manifest: access to the download folder is gra
 | APK size | Per-ABI splits (`arm64-v8a`, `x86_64`) and a minimal ffmpeg configure. |
 | minSdk 37 limits the install base | Intentional for now. Lowering it later mostly affects UIDT (API 34+) and foreground-service-type APIs (API 29+/34+). |
 | Battery use in background | Audio-only background mode by default, and wake locks held only while actually playing (Media3 handles this). "Keep video" mode uses more battery and data; say so in the setting's description. |
-| User revokes folder access | Check the grant before each export; keep the file in cache and ask the user to pick a folder again (§6.7). |
+| User revokes folder access | Check the grant before each export; keep the file in cache and ask the user to grant `Download/FreeTube` again (§6.7). |
+| A phone maker's build refuses to let apps create `Download/FreeTube` | The grant flow falls back to the picker at `Download/` and asks the user to create the folder with *New folder* (§6.7 point 1). |
+| Scanning large playlist folders is slow on some documents providers (SD cards, cloud) | One `DocumentsContract` child query per folder with only the needed columns, results cached in memory, and rescans only on resume, completion and app changes (§6.8). |
 | Logs reveal what the user watched, or stream URLs that carry their IP address | Logging is off by default and logs stay in memory; nothing leaves the device unless the user shares it. The app's own log lines never include stream URLs, and an export redacts the stream URLs that library messages contain (§15.4). |
 
 Decisions (resolved 2026-12-16):
@@ -535,6 +667,8 @@ Decisions (resolved 2026-12-16):
 2. Downloads go to a separate folder the user grants access to through the system folder picker, not to MediaStore collections (§6.7).
 3. SponsorBlock is on the roadmap as M7 (§14). Return YouTube Dislike is not planned.
 4. In-app logs are M8 (§15): captured from the app's own logcat, kept in memory only, and shown in a Logging tab that appears only while the setting is on.
+5. Download playlists are M9 (§6.8, decided 2026-12-17): each playlist is a folder directly inside the one granted download folder (the picker can't grant `Download/` itself), files sit flat in it, and the tab lists what a folder scan finds, merged with Room's metadata. Pre-M9 `Video/` and `Audio/` folders read as playlists; nothing is migrated.
+6. Downloads go only to `Download/FreeTube/<playlist>` since M10 (§6.7, decided 2026-12-17): the app creates the folder and opens the picker in it, refuses other folders, and requires a playlist for every new download. Downloads in folders chosen before stay where they are, under Earlier folder.
 
 ---
 
