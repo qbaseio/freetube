@@ -12,6 +12,7 @@ import io.qbase.freetube.core.model.ListItem
 import io.qbase.freetube.core.model.Outcome
 import io.qbase.freetube.core.model.PlaylistDetail
 import io.qbase.freetube.data.repository.BrowseRepository
+import io.qbase.freetube.player.PlayerConnection
 import io.qbase.freetube.ui.navigation.PlaylistRoute
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -33,6 +34,7 @@ sealed interface PlaylistUiState {
 class PlaylistViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val repository: BrowseRepository,
+    private val playerConnection: PlayerConnection,
 ) : ViewModel() {
 
     private val url = savedStateHandle.toRoute<PlaylistRoute>().url
@@ -58,5 +60,10 @@ class PlaylistViewModel @Inject constructor(
                 is Outcome.Failure -> PlaylistUiState.Error(result.error)
             }
         }
+    }
+
+    /** Plays the videos loaded so far (YouTube pages long playlists); the queue resolves each when it plays. */
+    fun playAll(items: List<ListItem>) {
+        playerConnection.playAll(items.filterIsInstance<ListItem.Video>().map { it.video })
     }
 }

@@ -17,6 +17,16 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import io.qbase.freetube.core.model.VideoSummary
+import io.qbase.freetube.ui.library.LibraryActionEvent
+import io.qbase.freetube.ui.library.LibraryActionsViewModel
+import io.qbase.freetube.ui.library.SaveToPlaylistHost
+import io.qbase.freetube.ui.library.VideoActionsSheet
+import io.qbase.freetube.ui.player.QueueSheet
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -44,7 +54,10 @@ import io.qbase.freetube.ui.screen.channel.ChannelScreen
 import io.qbase.freetube.ui.screen.debug.ExtractorDebugScreen
 import io.qbase.freetube.ui.screen.home.HomeScreen
 import io.qbase.freetube.ui.screen.downloads.DownloadsScreen
-import io.qbase.freetube.ui.screen.placeholder.PlaceholderScreen
+import io.qbase.freetube.ui.screen.library.HistoryScreen
+import io.qbase.freetube.ui.screen.library.LibraryScreen
+import io.qbase.freetube.ui.screen.library.LocalPlaylistScreen
+import io.qbase.freetube.ui.screen.library.SubscriptionsScreen
 import io.qbase.freetube.ui.screen.playlist.PlaylistScreen
 import io.qbase.freetube.ui.screen.search.SearchScreen
 import io.qbase.freetube.ui.screen.video.VideoDetailScreen
@@ -66,6 +79,11 @@ import kotlinx.serialization.Serializable
 @Serializable data class VideoRoute(val id: String)
 @Serializable data class ChannelRoute(val url: String)
 @Serializable data class PlaylistRoute(val url: String)
+
+// Library pages.
+@Serializable data object HistoryRoute
+@Serializable data object SubscriptionsRoute
+@Serializable data class LocalPlaylistRoute(val id: Long)
 
 @Serializable data object ExtractorDebugRoute
 
@@ -96,16 +114,62 @@ fun FreeTubeNavHost(
     LaunchedEffect(openDownloadsRequest) {
         if (openDownloadsRequest > 0) navController.selectTab(Tab.DOWNLOADS, alreadySelected = false)
     }
+    // Video menu, save-to-playlist and queue, shared by every screen.
+    val libraryActions: LibraryActionsViewModel = hiltViewModel()
+    var menuVideo by remember { mutableStateOf<VideoSummary?>(null) }
+    var saveVideo by remember { mutableStateOf<VideoSummary?>(null) }
+    var showQueue by remember { mutableStateOf(false) }
+    val snackbar = remember { SnackbarHostState() }
+    val queuedNext = stringResource(R.string.queued_next)
+    val queuedLast = stringResource(R.string.queued_last)
+    val savedTo = stringResource(R.string.saved_to_playlist)
+    LaunchedEffect(libraryActions) {
+        libraryActions.events.collect { event ->
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar(
+                when (event) {
+                    LibraryActionEvent.QueuedNext -> queuedNext
+                    LibraryActionEvent.QueuedLast -> queuedLast
+                    is LibraryActionEvent.Saved -> savedTo.format(event.playlistName)
+                },
+            )
+        }
+    }
     val actions = remember(navController) {
         BrowseActions(
             openVideo = { navController.navigate(VideoRoute(it)) },
             openChannel = { navController.navigate(ChannelRoute(it)) },
             openPlaylist = { navController.navigate(PlaylistRoute(it)) },
+            openVideoMenu = { menuVideo = it },
+            saveToPlaylist = { saveVideo = it },
         )
+    }
+    menuVideo?.let { video ->
+        VideoActionsSheet(
+            video = video,
+            onPlayNext = {
+                menuVideo = null
+                libraryActions.playNext(video)
+            },
+            onAddToQueue = {
+                menuVideo = null
+                libraryActions.addToQueue(video)
+            },
+            onSave = {
+                menuVideo = null
+                saveVideo = video
+            },
+            onDismiss = { menuVideo = null },
+        )
+    }
+    saveVideo?.let { video -> SaveToPlaylistHost(video, libraryActions, onClose = { saveVideo = null }) }
+    if (showQueue) {
+        controller?.let { QueueSheet(it, onOpenVideo = actions.openVideo, onDismiss = { showQueue = false }) }
     }
 
     Scaffold(
         modifier = modifier,
+        snackbarHost = { SnackbarHost(snackbar) },
         // Full screen video also covers the display cutout.
         contentWindowInsets = if (fullscreen.value) WindowInsets(0) else ScaffoldDefaults.contentWindowInsets,
         bottomBar = {
@@ -119,6 +183,7 @@ fun FreeTubeNavHost(
                         player = player,
                         hiddenForVideoId = playingPageOpen,
                         onOpen = actions.openVideo,
+                        onOpenQueue = { showQueue = true },
                         onClose = playerConnection::stop,
                     )
                 }
@@ -160,8 +225,16 @@ fun FreeTubeNavHost(
                 }
                 navigation<LibraryGraph>(startDestination = LibraryRoute) {
                     composable<LibraryRoute> {
-                        PlaceholderScreen(stringResource(R.string.nav_library), stringResource(R.string.library_placeholder))
+                        LibraryScreen(
+                            actions = actions,
+                            onOpenHistory = { navController.navigate(HistoryRoute) },
+                            onOpenSubscriptions = { navController.navigate(SubscriptionsRoute) },
+                            onOpenPlaylist = { navController.navigate(LocalPlaylistRoute(it)) },
+                        )
                     }
+                    composable<HistoryRoute> { HistoryScreen(actions, onBack = navController::popBackStack) }
+                    composable<SubscriptionsRoute> { SubscriptionsScreen(actions, onBack = navController::popBackStack) }
+                    composable<LocalPlaylistRoute> { LocalPlaylistScreen(actions, onBack = navController::popBackStack) }
                     browseDestinations(navController, actions)
                 }
             }
@@ -170,10 +243,16 @@ fun FreeTubeNavHost(
 }
 
 @Composable
-private fun MiniPlayerSlot(player: Player, hiddenForVideoId: String?, onOpen: (String) -> Unit, onClose: () -> Unit) {
+private fun MiniPlayerSlot(
+    player: Player,
+    hiddenForVideoId: String?,
+    onOpen: (String) -> Unit,
+    onOpenQueue: () -> Unit,
+    onClose: () -> Unit,
+) {
     val playingId = rememberPlayerObservation(player).mediaId ?: return
     if (playingId == hiddenForVideoId) return
-    MiniPlayer(player, onOpen = onOpen, onClose = onClose)
+    MiniPlayer(player, onOpen = onOpen, onOpenQueue = onOpenQueue, onClose = onClose)
 }
 
 /**

@@ -12,10 +12,13 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
+import io.qbase.freetube.core.model.Outcome
 
 /**
  * Builds the MediaSource for a [PlaybackPlan] carried as the MediaItem's tag (set by [PlaybackResolver]).
- * Items without a plan (downloaded files, `content://`) go to Media3's default factory over [localDataSource].
+ * A video that isn't resolved yet (placeholder `freetube://` URI, no plan) becomes a [ResolvingMediaSource], which
+ * calls [resolve] when the player prepares it. Items without a plan (downloaded files, `content://`) go to
+ * Media3's default factory over [localDataSource].
  *
  * @param cachedDataSource for on-demand media (seek-back is served from the cache).
  * @param liveDataSource for live HLS/DASH, which must not be cached.
@@ -26,6 +29,7 @@ class FreeTubeMediaSourceFactory(
     cachedDataSource: DataSource.Factory,
     liveDataSource: DataSource.Factory,
     localDataSource: DataSource.Factory,
+    private val resolve: suspend (videoId: String) -> Outcome<MediaItem>,
 ) : MediaSource.Factory {
 
     private val default = DefaultMediaSourceFactory(localDataSource)
@@ -58,7 +62,11 @@ class FreeTubeMediaSourceFactory(
             is PlaybackPlan.Progressive -> progressive.createMediaSource(mediaItem.withUri(plan.url))
             is PlaybackPlan.Hls -> liveHls.createMediaSource(mediaItem.withUri(plan.url))
             is PlaybackPlan.DashUrl -> liveDash.createMediaSource(mediaItem.withUri(plan.url))
-            else -> default.createMediaSource(mediaItem)
+            else -> if (MediaItems.isPlaceholder(mediaItem)) {
+                ResolvingMediaSource(mediaItem, resolve, ::createMediaSource)
+            } else {
+                default.createMediaSource(mediaItem)
+            }
         }
 
     private fun parse(manifest: String) =

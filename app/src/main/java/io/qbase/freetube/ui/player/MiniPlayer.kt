@@ -37,6 +37,7 @@ import io.qbase.freetube.ui.components.VideoThumbnail
 fun MiniPlayer(
     player: Player,
     onOpen: (videoId: String) -> Unit,
+    onOpenQueue: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -81,6 +82,9 @@ fun MiniPlayer(
                         painterResource(if (playPause.showPlay) R.drawable.ic_play_arrow else R.drawable.ic_pause),
                         contentDescription = stringResource(if (playPause.showPlay) R.string.player_play else R.string.player_pause),
                     )
+                }
+                IconButton(onClick = onOpenQueue) {
+                    Icon(painterResource(R.drawable.ic_queue_music), contentDescription = stringResource(R.string.queue_open))
                 }
                 IconButton(onClick = onClose) {
                     Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.player_close))

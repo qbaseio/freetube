@@ -49,7 +49,8 @@ internal fun StreamInfoItem.toVideoSummary(): VideoSummary? {
         uploadedText = textualUploadDate?.takeIf { it.isNotBlank() },
         uploadedAtEpochMs = uploadDate?.instant?.toEpochMilli(),
         isLive = streamType.isLive(),
-        isShort = isShortFormContent,
+        // RSS feed items don't set the flag; their URL still says /shorts/.
+        isShort = isShortFormContent || url.contains("/shorts/"),
     )
 }
 

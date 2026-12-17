@@ -1,5 +1,6 @@
 package io.qbase.freetube.ui.components
 
+import android.text.format.DateUtils
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.pluralStringResource
 import io.qbase.freetube.R
@@ -27,12 +28,21 @@ fun subscriberCountText(count: Long): String =
 fun videoCountText(count: Long): String =
     pluralStringResource(R.plurals.video_count, pluralQuantity(count), compactCount(count))
 
-/** YouTube's relative text ("2 days ago") when available, else the localized date. */
-fun uploadText(video: VideoSummary): String? =
+/**
+ * YouTube's relative text ("2 days ago") when available. Otherwise, from the timestamp: relative for the last
+ * 30 days ("3 hours ago"), the localized date before that.
+ */
+fun uploadText(video: VideoSummary, nowMs: Long = System.currentTimeMillis()): String? =
     video.uploadedText ?: video.uploadedAtEpochMs?.let {
-        DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
-            .format(Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()))
+        if (nowMs - it in 0..RELATIVE_DATE_LIMIT_MS) {
+            DateUtils.getRelativeTimeSpanString(it, nowMs, DateUtils.MINUTE_IN_MILLIS).toString()
+        } else {
+            DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
+                .format(Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()))
+        }
     }
+
+private const val RELATIVE_DATE_LIMIT_MS = 30 * DateUtils.DAY_IN_MILLIS
 
 /** "1.2M views · 3 days ago". */
 @Composable

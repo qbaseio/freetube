@@ -116,7 +116,6 @@
     <string name="download_error_storage">The device is out of storage.</string>
     <string name="notif_channel_downloads">Downloads in progress</string>
     <string name="notif_channel_download_results">Finished downloads</string>
-    <string name="library_placeholder">Subscriptions, history and playlists arrive in milestone M5.</string>
 
     <plurals name="view_count">
         <item quantity="one">%s view</item>
@@ -152,4 +151,53 @@
     <string name="error_extraction_broken">YouTube changed something. An app update is needed.</string>
     <string name="error_network">Network error. Check your connection.</string>
     <string name="error_invalid_input">That is not a YouTube video ID or URL.</string>
+
+    <!-- M5: library -->
+    <string name="video_menu">More options</string>
+    <string name="action_play_next">Play next</string>
+    <string name="action_add_to_queue">Add to queue</string>
+    <string name="action_save_to_playlist">Save to playlist</string>
+    <string name="action_save">Save</string>
+    <string name="queued_next">Will play next</string>
+    <string name="queued_last">Added to queue</string>
+    <string name="saved_to_playlist">Saved to %1$s</string>
+    <string name="action_subscribe">Subscribe</string>
+    <string name="action_subscribed">Subscribed</string>
+    <string name="action_new_playlist">New playlist</string>
+    <string name="action_create">Create</string>
+    <string name="action_rename">Rename</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_done">Done</string>
+    <string name="action_see_all">See all</string>
+    <string name="action_play_all">Play all</string>
+    <string name="action_remove">Remove</string>
+    <string name="playlist_name">Name</string>
+    <string name="playlist_rename_title">Rename playlist</string>
+    <string name="playlist_delete_title">Delete \"%1$s\"?</string>
+    <string name="playlist_delete_text">The videos stay on YouTube; only this list is deleted.</string>
+    <string name="local_playlist_empty">No videos yet. Use \"Save\" on a video, or its ⋮ menu, to add one.</string>
+    <string name="home_subscriptions">Subscriptions</string>
+    <string name="feed_no_subscriptions">Subscribe to channels to see their latest videos here.</string>
+    <string name="feed_empty">No videos from your subscriptions yet.</string>
+    <plurals name="feed_failed">
+        <item quantity="one">Couldn\'t update %1$d channel</item>
+        <item quantity="other">Couldn\'t update %1$d channels</item>
+    </plurals>
+    <string name="library_subscriptions">Subscriptions</string>
+    <string name="library_history">History</string>
+    <string name="library_playlists">Playlists</string>
+    <string name="library_empty_subscriptions">Channels you subscribe to appear here.</string>
+    <string name="library_empty_history">Videos you watch appear here.</string>
+    <string name="library_empty_playlists">Create a playlist to keep videos for later.</string>
+    <string name="history_clear_title">Clear watch history?</string>
+    <string name="history_clear_text">This removes all videos and saved positions from your history.</string>
+    <string name="history_remove">Remove from history</string>
+    <string name="queue_title">Queue</string>
+    <string name="queue_open">Open queue</string>
+    <string name="queue_remove">Remove from queue</string>
+    <string name="queue_clear">Clear queue</string>
+    <plurals name="queue_count">
+        <item quantity="one">%1$d video</item>
+        <item quantity="other">%1$d videos</item>
+    </plurals>
 </resources>

@@ -58,7 +58,12 @@ import io.qbase.freetube.ui.components.BrowseActions
 import io.qbase.freetube.ui.components.ExpandableRichText
 import io.qbase.freetube.ui.components.FullScreenError
 import io.qbase.freetube.ui.components.FullScreenLoading
+import io.qbase.freetube.ui.components.SubscribeButton
 import io.qbase.freetube.ui.components.VideoRow
+import io.qbase.freetube.ui.player.QueueSheet
+import io.qbase.freetube.ui.player.rememberQueueState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import io.qbase.freetube.ui.components.VideoThumbnail
 import io.qbase.freetube.ui.components.videoStatsLine
 import io.qbase.freetube.ui.format.compactCount
@@ -74,6 +79,7 @@ fun VideoDetailScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val controller by viewModel.controller.collectAsStateWithLifecycle()
+    val subscribed by viewModel.isSubscribed.collectAsStateWithLifecycle()
     val loaded = state as? VideoDetailUiState.Loaded
     val playingHere = controller?.let { rememberPlayerObservation(it).mediaId } == loaded?.detail?.summary?.id &&
         loaded != null
@@ -92,6 +98,10 @@ fun VideoDetailScreen(
     // Downloads: sheet, first-download folder flow, confirmation.
     var showSheet by rememberSaveable { mutableStateOf(false) }
     var explainFolder by rememberSaveable { mutableStateOf(false) }
+    var showQueue by rememberSaveable { mutableStateOf(false) }
+    if (showQueue) {
+        controller?.let { QueueSheet(it, onOpenVideo = actions.openVideo, onDismiss = { showQueue = false }) }
+    }
     val snackbar = remember { SnackbarHostState() }
     val pickFolder = rememberFolderPicker(viewModel::onFolderPicked)
     val askNotifications = rememberNotificationPermissionRequest()
@@ -153,6 +163,10 @@ fun VideoDetailScreen(
                 is VideoDetailUiState.Loaded -> VideoDetailContent(
                     detail = s.detail,
                     actions = actions,
+                    subscribed = subscribed,
+                    onToggleSubscription = viewModel::toggleSubscription,
+                    queueSize = controller?.let { rememberQueueState(it).videos.size } ?: 0,
+                    onOpenQueue = { showQueue = true },
                     onDownload = { showSheet = true },
                     player = {
                         PlayerArea(
@@ -172,6 +186,10 @@ fun VideoDetailScreen(
 private fun VideoDetailContent(
     detail: VideoDetail,
     actions: BrowseActions,
+    subscribed: Boolean,
+    onToggleSubscription: () -> Unit,
+    queueSize: Int,
+    onOpenQueue: () -> Unit,
     onDownload: () -> Unit,
     player: @Composable () -> Unit,
 ) {
@@ -191,11 +209,18 @@ private fun VideoDetailContent(
             }
         }
         item(key = "actions") {
-            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalButton(onClick = onDownload) {
-                    Icon(painterResource(R.drawable.ic_download), contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.action_download))
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ActionButton(R.drawable.ic_download, stringResource(R.string.action_download), onDownload)
+                ActionButton(R.drawable.ic_playlist_add, stringResource(R.string.action_save)) { actions.saveToPlaylist(video) }
+                if (queueSize > 1) {
+                    ActionButton(
+                        R.drawable.ic_queue_music,
+                        stringResource(R.string.queue_title) + " · " + queueSize,
+                        onOpenQueue,
+                    )
                 }
             }
         }
@@ -210,7 +235,14 @@ private fun VideoDetailContent(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Avatar(detail.channelAvatarUrl, Modifier.size(40.dp))
-                Text(video.channelName, style = MaterialTheme.typography.titleSmall)
+                Text(
+                    video.channelName,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (channelUrl != null) SubscribeButton(subscribed, onToggleSubscription)
             }
         }
         if (detail.description.content.isNotBlank()) {
@@ -237,7 +269,7 @@ private fun VideoDetailContent(
                 SectionHeader(stringResource(R.string.video_related))
             }
             items(detail.related, key = { "related-${it.id}" }) { related ->
-                VideoRow(related, onClick = { actions.openVideo(related.id) })
+                VideoRow(related, onClick = { actions.openVideo(related.id) }, onMenu = { actions.openVideoMenu(related) })
             }
         }
     }
@@ -273,6 +305,15 @@ private fun PlayerArea(
                 modifier = Modifier.background(Color.Black.copy(alpha = 0.6f)).padding(8.dp),
             )
         }
+    }
+}
+
+@Composable
+private fun ActionButton(icon: Int, label: String, onClick: () -> Unit) {
+    FilledTonalButton(onClick = onClick) {
+        Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(label)
     }
 }
 

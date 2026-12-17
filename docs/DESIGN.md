@@ -164,13 +164,13 @@ data class AudioStream(val url: String, val itag: Int, val container: Container,
 
 | Screen | Data source | Notes |
 |---|---|---|
-| Home | NewPipe kiosks as category chips (Live, Gaming, Music, Trailers, Podcasts) + feed from local subscriptions (M5) | YouTube removed its classic Trending page in 2025, so the old `Trending` kiosk no longer works and is not offered. Some kiosks can be empty depending on region; the UI shows an empty state. Feed = latest uploads from subscribed channels (channel RSS/tab, cached in Room, refreshed on pull / periodically). |
+| Home | Chips: **Subscriptions** (feed of subscribed channels, §5.4) + NewPipe kiosks (Live, Gaming, Music, Trailers, Podcasts) | Home opens on Subscriptions when the user has any, otherwise on Live. YouTube removed its classic Trending page in 2025, so the old `Trending` kiosk no longer works and is not offered. Some kiosks can be empty depending on region; the UI shows an empty state. Pull to refresh on every chip. |
 | Search | NewPipe `SearchExtractor` + suggestions | Filters: videos/channels/playlists, sort, duration. Paging 3. |
 | Channel | `ChannelInfo` + tabs (videos, shorts, playlists) | Subscribe button (local). |
 | Playlist | `PlaylistInfo` | "Download all" (v1.1). |
 | Video detail | `StreamInfo` | Player, title/meta, description, chapters, related, **Download** button. |
 | Downloads | Room `downloads` table | Progress, pause/resume/cancel, play offline. |
-| Library | Room | Subscriptions, history, local playlists. |
+| Library | Room | Recent history, subscriptions, local playlists; "See all" pages for history and subscriptions, a page per local playlist (§5.4). |
 | Settings | DataStore | Default quality (Wi-Fi/mobile), download location/format, background-play behavior, theme. |
 
 ### 5.2 Paging & caching
@@ -186,6 +186,20 @@ data class AudioStream(val url: String, val itag: Int, val container: Container,
 Map extractor exceptions to typed errors: `AgeRestricted`, `GeoBlocked`, `Unavailable`, `BotCheck` (captcha or "confirm you're not a bot"), `ExtractionBroken`, `Network`, `InvalidInput`. `ExtractionBroken` shows a message suggesting the user update the app.
 
 ---
+
+### 5.4 Library (M5)
+
+Everything is local: there is no account and nothing leaves the device apart from the requests to YouTube. Tables (Room v3, AutoMigration 2→3) store the video fields lists need (`VideoColumns`: id, title, channel, thumbnail, duration, views, upload time), so lists show without a network call.
+
+- **Subscriptions** (`subscriptions`, keyed by the canonical `https://www.youtube.com/channel/UC…` URL; channel pages, video pages and search results all give that form). Subscribing stores the name and avatar and fetches the channel's uploads at once.
+- **Feed** (`feed_videos`): the latest uploads of each subscribed channel, newest first, at most 500. `YoutubeExtractor.channelUploads` reads the channel's **RSS feed** (one ~0.4 s request, 15 newest videos, no durations; Shorts are recognised by their `/shorts/` URL) and falls back to the first page of the channel's Videos tab if the feed fails. A refresh replaces each channel's rows with its latest fetch; a channel that fails keeps its cached rows and is counted ("Couldn't update 2 channels"). Channels are refreshed 4 at a time, only when older than 30 minutes (Home asks when it becomes visible and when the chip is selected); pull to refresh forces all. Only one refresh runs at a time. The feed query joins `subscriptions`, so a refresh that finishes after an unsubscribe can't bring a channel back. Background refresh while the app is closed is not done (v1.1 idea: a periodic job).
+- **Watch history** (`watch_history`, one row per video with the last position). `PlaybackService` records it: every 5 s while playing, on pause, and as finished when playback moves on to the next item by itself. Capped at 1000 entries. Opening a video resumes from the saved position unless the user watched less than 5 s or reached the last 10 s / 95 % (`resumePositionMs`, pure and tested). Live videos don't resume. History rows show a progress bar; entries can be removed one by one or all at once.
+- **Local playlists** (`local_playlists`, `local_playlist_items` with a unique `(playlist, video)` index and a `position` column). Create from the save dialog or the Library; rename, delete, remove videos; **Play all** or tap a video to play the list from there. Reordering is a later idea.
+- YouTube playlists get **Play all** too; it queues the videos loaded so far.
+
+### 5.5 Video actions in lists
+
+Every video row and card has a ⋮ menu: **Play next**, **Add to queue** (§7.4) and **Save to playlist** (§5.4). The video page has **Download · Save** (and **Queue · n** while several videos are queued) plus **Subscribe** in its channel row; the channel page has **Subscribe** in its header. The menu, the save dialog and the queue sheet are hosted once by the nav host (`LibraryActionsViewModel`) and reached through `BrowseActions`.
 
 ## 6. Downloads with ffmpeg
 
@@ -366,7 +380,17 @@ Offline playback: the Downloads screen passes the stored document Uri to `Playba
 
 ### 7.4 Queue
 
-The `MediaSession` playlist is the queue: "play next", "add to queue", auto-play related (setting). `MediaItem.mediaId = videoId`, and `MediaMetadata` holds the title, artist (channel) and artwork URI (the thumbnail). The UI sends only the id and metadata. The service resolves stream URLs in `MediaSession.Callback.onAddMediaItems`, so controllers (UI, Bluetooth, Auto) never see them. A URL that expires while waiting in the queue is caught by the HTTP 403 rule in §7.2. (M5 may move resolution to just before the item plays.)
+The `MediaSession` playlist is the queue. `MediaItem.mediaId = videoId`, and `MediaMetadata` holds the title, artist (channel), artwork URI (the thumbnail) and, in its extras, the channel URL and duration (`MediaItems`). Controllers (UI, Bluetooth, Auto) send only the id and metadata and never see stream URLs.
+
+**Late resolution (M5).** `onAddMediaItems` only gives each item a placeholder URI (`freetube://video/<id>`); it does no network work and answers with an already-completed future, so the controller's next commands apply in order. `FreeTubeMediaSourceFactory` turns a placeholder into a `ResolvingMediaSource`, which fetches the streams (`PlaybackResolver`) when the player **prepares** the item and then plays the planned source (§7.3). ExoPlayer prepares playlist items lazily (`useLazyPreparation`, the default): an item is prepared when it is about to play or when the player buffers ahead into it near the end of the previous one. So queuing a 50-video playlist costs no requests, URLs are fresh when an item plays, and the next item is usually resolved before the current one ends, also with the screen off. A video that can't be resolved (removed, private) fails with its `AppError`; in a queue the service skips to the next item.
+
+**Queue actions** (`PlayerConnection`):
+- *Play* (opening a video page): continues the current item, jumps to the video if it is queued, otherwise inserts it after the current item when several videos are queued (the rest of the queue stays) or replaces a single-item queue.
+- *Play next* / *Add to queue*: insert after the current item / append (no duplicates; *Play next* moves a queued video). With an empty queue they just play the video. If the queue had already played to its end, the service continues with the added video (`onTimelineChanged`): the session doesn't apply a controller's follow-up seek in order with the add, so this can't be done from the controller.
+- *Play all* (local or YouTube playlist): replaces the queue.
+- The queue sheet (from the mini player, or the video page's **Queue** button) lists the queue: tap to play an entry, × to remove it, **Clear queue**.
+
+Auto-play of related videos (setting `playback.autoplayRelated`) arrives with the settings screen (M6). The queue is not kept across process death.
 
 ---
 
@@ -450,7 +474,7 @@ Also handle share/open intents for `youtube.com/watch`, `youtu.be`, `youtube.com
 | M2 ✅ | Playback: `PlaybackService`, `MediaController`, merged DASH sources, mini/full player, quality picker | Plays 1080p; **continues with screen off for 30 min**; lock-screen controls work. Done 2026-12-16. |
 | M3 ✅ | ffmpeg: NDK build scripts, `libffmpeg.so` packaging, `FfmpegRunner` + progress | Muxes fixture files on device for arm64 and x86_64. Done 2026-12-16: `FfmpegDeviceTest` passes on the Android 17 emulator for x86_64, and for arm64 under the emulator's ARM translation. Still to check on real arm64 hardware. |
 | M4 ✅ | Downloads: UIDT job, chunked downloader, mux/transcode, folder picker + export to the user's folder, Downloads screen | Downloads 1080p MP4 and MP3 192k into the chosen folder; resumes after airplane mode; revoked folder access is reported; plays offline in background. Done 2026-12-16 on the Android 17 emulator: 1080p H.264 MP4 and MP3 192k (with cover art) checked with ffprobe; resumed from its offset within a second of airplane mode ending; a deleted folder is reported and Retry re-grants and exports the kept file; downloaded MP4 and M4A play in airplane mode with the screen off. |
-| M5 | Library: subscriptions feed, history, local playlists, queue | Subscribed channel uploads appear in Home. |
+| M5 ✅ | Library: subscriptions feed, history, local playlists, queue | Subscribed channel uploads appear in Home. Done 2026-12-16 on the Android 17 emulator: subscribing to two channels filled Home's Subscriptions feed with both channels' uploads, newest first; history recorded positions and reopening a video resumed from them; local playlists created, renamed, played; queued videos were resolved only when reached, including a queue advancing with the screen off. |
 | M6 | Polish: PiP, sleep timer, share intents, settings, error states, licenses screen | Release APK built with R8; manual checklist passes. |
 | M7 | SponsorBlock (§14) | Sponsor segments auto-skip during playback, also with the screen off; segments shown on the seek bar. |
 

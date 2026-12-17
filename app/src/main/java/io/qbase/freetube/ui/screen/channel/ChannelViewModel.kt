@@ -12,6 +12,8 @@ import io.qbase.freetube.core.model.ChannelDetail
 import io.qbase.freetube.core.model.ListItem
 import io.qbase.freetube.core.model.Outcome
 import io.qbase.freetube.data.repository.BrowseRepository
+import io.qbase.freetube.data.repository.SubscriptionRepository
+import io.qbase.freetube.core.model.ChannelRef
 import io.qbase.freetube.ui.navigation.ChannelRoute
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -22,6 +24,10 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -35,6 +41,7 @@ sealed interface ChannelUiState {
 class ChannelViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val repository: BrowseRepository,
+    private val subscriptions: SubscriptionRepository,
 ) : ViewModel() {
 
     private val url = savedStateHandle.toRoute<ChannelRoute>().url
@@ -53,8 +60,27 @@ class ChannelViewModel @Inject constructor(
             .flatMapLatest { repository.channelTab(it) }
             .cachedIn(viewModelScope)
 
+    /** Keyed by the loaded channel's canonical URL (the route may hold another form). */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val isSubscribed: StateFlow<Boolean> = _state
+        .map { (it as? ChannelUiState.Loaded)?.channel?.url }
+        .distinctUntilChanged()
+        .flatMapLatest { url -> if (url == null) flowOf(false) else subscriptions.observeIsSubscribed(url) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
     init {
         load()
+    }
+
+    fun toggleSubscription() {
+        val channel = (_state.value as? ChannelUiState.Loaded)?.channel ?: return
+        viewModelScope.launch {
+            if (isSubscribed.value) {
+                subscriptions.unsubscribe(channel.url)
+            } else {
+                subscriptions.subscribe(ChannelRef(channel.url, channel.name, channel.avatarUrl))
+            }
+        }
     }
 
     fun load() {

@@ -44,6 +44,7 @@ import io.qbase.freetube.ui.components.BrowseActions
 import io.qbase.freetube.ui.components.FullScreenError
 import io.qbase.freetube.ui.components.FullScreenLoading
 import io.qbase.freetube.ui.components.ListItemRow
+import io.qbase.freetube.ui.components.SubscribeButton
 import io.qbase.freetube.ui.components.VerifiedBadge
 import io.qbase.freetube.ui.components.pagedItems
 import io.qbase.freetube.ui.components.subscriberCountText
@@ -58,6 +59,7 @@ fun ChannelScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
     val tabItems = viewModel.tabItems.collectAsLazyPagingItems()
+    val subscribed by viewModel.isSubscribed.collectAsStateWithLifecycle()
 
     Scaffold(
         topBar = {
@@ -79,7 +81,15 @@ fun ChannelScreen(
             when (val s = state) {
                 ChannelUiState.Loading -> FullScreenLoading()
                 is ChannelUiState.Error -> FullScreenError(s.error, onRetry = viewModel::load)
-                is ChannelUiState.Loaded -> ChannelContent(s.channel, selectedTab, viewModel::selectTab, tabItems, actions)
+                is ChannelUiState.Loaded -> ChannelContent(
+                    channel = s.channel,
+                    subscribed = subscribed,
+                    onToggleSubscription = viewModel::toggleSubscription,
+                    selectedTab = selectedTab,
+                    onSelectTab = viewModel::selectTab,
+                    tabItems = tabItems,
+                    actions = actions,
+                )
             }
         }
     }
@@ -89,6 +99,8 @@ fun ChannelScreen(
 @Composable
 private fun ChannelContent(
     channel: ChannelDetail,
+    subscribed: Boolean,
+    onToggleSubscription: () -> Unit,
     selectedTab: Int,
     onSelectTab: (Int) -> Unit,
     tabItems: LazyPagingItems<ListItem>,
@@ -96,7 +108,7 @@ private fun ChannelContent(
 ) {
     val emptyText = stringResource(R.string.channel_tab_empty)
     LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
-        item(key = "header") { ChannelHeader(channel) }
+        item(key = "header") { ChannelHeader(channel, subscribed, onToggleSubscription) }
         if (channel.tabs.isNotEmpty()) {
             stickyHeader(key = "tabs") {
                 PrimaryScrollableTabRow(selectedTabIndex = selectedTab, edgePadding = 16.dp) {
@@ -115,7 +127,7 @@ private fun ChannelContent(
 }
 
 @Composable
-private fun ChannelHeader(channel: ChannelDetail) {
+private fun ChannelHeader(channel: ChannelDetail, subscribed: Boolean, onToggleSubscription: () -> Unit) {
     Column {
         if (channel.bannerUrl != null) {
             AsyncImage(
@@ -147,6 +159,7 @@ private fun ChannelHeader(channel: ChannelDetail) {
                     )
                 }
             }
+            SubscribeButton(subscribed, onToggleSubscription)
         }
         channel.description?.let {
             Text(

@@ -7,7 +7,9 @@ import android.content.Context
 import android.net.Uri
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
 import androidx.media3.common.MediaMetadata
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -35,7 +37,7 @@ class PlayerConnection @Inject constructor(
     val controller: StateFlow<MediaController?> = _controller.asStateFlow()
 
     /** A play request made before the controller connected. */
-    private var pending: VideoSummary? = null
+    private var pending: Pair<VideoSummary, Long?>? = null
 
     @OptIn(UnstableApi::class)
     fun connect() {
@@ -47,7 +49,7 @@ class PlayerConnection @Inject constructor(
             if (future !== f) return@addListener
             val controller = runCatching { f.get() }.getOrNull() ?: return@addListener
             _controller.value = controller
-            pending?.let { play(it) }
+            pending?.let { (video, start) -> play(video, start) }
             pending = null
         }, ContextCompat.getMainExecutor(context))
     }
@@ -58,29 +60,67 @@ class PlayerConnection @Inject constructor(
         _controller.value = null
     }
 
-    /** Plays [video] unless it is already the current item; the service resolves its streams. */
-    fun play(video: VideoSummary) {
+    /**
+     * Plays [video]: continues it if it is the current item and jumps to it if it is queued. Otherwise, with a
+     * queue of several videos, inserts it after the current one and jumps there, so the rest of the queue stays;
+     * with one or none, replaces it. [startPositionMs] resumes where the user stopped. The service resolves streams.
+     */
+    fun play(video: VideoSummary, startPositionMs: Long? = null) {
         val controller = _controller.value ?: run {
-            pending = video
+            pending = video to startPositionMs
             return
         }
-        if (controller.currentMediaItem?.mediaId != video.id) {
-            controller.setMediaItem(
-                MediaItem.Builder()
-                    .setMediaId(video.id)
-                    .setMediaMetadata(
-                        MediaMetadata.Builder()
-                            .setTitle(video.title)
-                            .setArtist(video.channelName)
-                            .setArtworkUri(video.thumbnailUrl?.toUri())
-                            .build(),
-                    )
-                    .build(),
-            )
-            controller.prepare()
+        val index = controller.indexOf(video.id)
+        val start = startPositionMs ?: C.TIME_UNSET
+        when {
+            index == controller.currentMediaItemIndex && index >= 0 -> Unit
+            index >= 0 -> controller.seekTo(index, start)
+            controller.mediaItemCount > 1 -> {
+                val at = controller.currentMediaItemIndex + 1
+                controller.addMediaItem(at, MediaItems.of(video))
+                controller.seekTo(at, start)
+            }
+            startPositionMs != null -> controller.setMediaItem(MediaItems.of(video), startPositionMs)
+            else -> controller.setMediaItem(MediaItems.of(video))
         }
+        controller.prepare()
         controller.play()
     }
+
+    /** Replaces the queue with [videos] and plays from [startIndex] (a playlist's "Play all"). */
+    fun playAll(videos: List<VideoSummary>, startIndex: Int = 0) {
+        if (videos.isEmpty()) return
+        val controller = _controller.value ?: return
+        controller.setMediaItems(videos.map(MediaItems::of), startIndex.coerceIn(videos.indices), C.TIME_UNSET)
+        controller.prepare()
+        controller.play()
+    }
+
+    /**
+     * Puts [video] right after the current item (moving it if it is queued already). If nothing is queued, plays
+     * it; if the queue has played to its end, the service continues with it.
+     */
+    fun playNext(video: VideoSummary) {
+        val controller = _controller.value ?: return
+        if (controller.mediaItemCount == 0) return play(video)
+        val current = controller.currentMediaItemIndex
+        val existing = controller.indexOf(video.id)
+        when {
+            existing == current -> Unit
+            existing >= 0 -> controller.moveMediaItem(existing, if (existing > current) current + 1 else current)
+            else -> controller.addMediaItem(current + 1, MediaItems.of(video))
+        }
+    }
+
+    /** Appends [video] unless it is queued already. Plays it if nothing is queued (or, in the service, if the queue had ended). */
+    fun addToQueue(video: VideoSummary) {
+        val controller = _controller.value ?: return
+        if (controller.mediaItemCount == 0) return play(video)
+        if (controller.indexOf(video.id) < 0) controller.addMediaItem(MediaItems.of(video))
+    }
+
+    private fun Player.indexOf(videoId: String): Int =
+        (0 until mediaItemCount).firstOrNull { getMediaItemAt(it).mediaId == videoId } ?: -1
 
     /**
      * Plays a downloaded file. The media id stays the video id, so the video page and mini player treat it

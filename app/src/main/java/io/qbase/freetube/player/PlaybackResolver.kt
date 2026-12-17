@@ -3,9 +3,7 @@ package io.qbase.freetube.player
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
-import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.qbase.freetube.core.model.AppError
 import io.qbase.freetube.core.model.Outcome
@@ -42,25 +40,14 @@ class PlaybackResolver @Inject constructor(
         return if (unmetered) settings.defaultQualityWifi else settings.defaultQualityMobile
     }
 
-    private fun mediaItem(detail: VideoDetail, plan: PlaybackPlan): MediaItem {
-        val video = detail.summary
-        return MediaItem.Builder()
-            .setMediaId(video.id)
+    private fun mediaItem(detail: VideoDetail, plan: PlaybackPlan): MediaItem =
+        MediaItem.Builder()
+            .setMediaId(detail.summary.id)
             // Placeholder URI: the real sources come from the plan, see FreeTubeMediaSourceFactory.
-            .setUri("freetube://video/${video.id}")
+            .setUri(MediaItems.videoUri(detail.summary.id))
             .setTag(plan)
-            .setMediaMetadata(
-                MediaMetadata.Builder()
-                    .setTitle(video.title)
-                    .setArtist(video.channelName)
-                    .setArtworkUri(video.thumbnailUrl?.toUri())
-                    .setDurationMs(video.durationSec?.times(1000))
-                    .setIsPlayable(true)
-                    .setIsBrowsable(false)
-                    .build(),
-            )
+            .setMediaMetadata(MediaItems.metadata(detail.summary))
             .build()
-    }
 }
 
 /** Whether [detail] has anything the player can play at all; the UI checks this before asking for playback. */

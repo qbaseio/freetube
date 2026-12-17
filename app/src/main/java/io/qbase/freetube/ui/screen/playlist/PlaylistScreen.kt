@@ -6,8 +6,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -63,7 +67,17 @@ fun PlaylistScreen(
                 PlaylistUiState.Loading -> FullScreenLoading()
                 is PlaylistUiState.Error -> FullScreenError(s.error, onRetry = viewModel::load)
                 is PlaylistUiState.Loaded -> LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
-                    item(key = "header") { PlaylistHeader(s.playlist, actions) }
+                    item(key = "header") {
+                        PlaylistHeader(
+                            s.playlist,
+                            actions,
+                            onPlayAll = {
+                                viewModel.playAll(items.itemSnapshotList.items)
+                                items.itemSnapshotList.items.filterIsInstance<ListItem.Video>().firstOrNull()
+                                    ?.let { actions.openVideo(it.video.id) }
+                            },
+                        )
+                    }
                     pagedItems(items, key = ListItem::url, emptyText = emptyText) {
                         ListItemRow(it, actions)
                     }
@@ -74,7 +88,7 @@ fun PlaylistScreen(
 }
 
 @Composable
-private fun PlaylistHeader(playlist: PlaylistDetail, actions: BrowseActions) {
+private fun PlaylistHeader(playlist: PlaylistDetail, actions: BrowseActions, onPlayAll: () -> Unit) {
     Column(Modifier.padding(16.dp)) {
         VideoThumbnail(playlist.thumbnailUrl, Modifier.fillMaxWidth())
         Text(playlist.name, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 12.dp))
@@ -90,6 +104,11 @@ private fun PlaylistHeader(playlist: PlaylistDetail, actions: BrowseActions) {
         }
         playlist.videoCount?.let {
             Text(videoCountText(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        FilledTonalButton(onClick = onPlayAll, modifier = Modifier.padding(top = 8.dp)) {
+            Icon(painterResource(R.drawable.ic_play_arrow), contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.action_play_all))
         }
         if (playlist.description.content.isNotBlank()) {
             ExpandableRichText(playlist.description, Modifier.padding(top = 8.dp), collapsedLines = 2)

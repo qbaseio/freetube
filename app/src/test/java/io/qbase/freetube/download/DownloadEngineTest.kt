@@ -170,7 +170,10 @@ class DownloadEngineTest {
 
     @Test
     fun `network failures ask for a retry, then give up`() = runBlocking {
+        // Both streams fail: audio progress in parallel would reset the retry count (progress means the network
+        // works), and whether it gets in before the video failure is a race.
         server.statusOverride["/v"] = 503
+        server.statusOverride["/a"] = 503
         val id = add(video1080)
         repeat(DownloadEngine.MAX_RETRIES) {
             assertEquals(DownloadResult.Retry, engine.run(id))

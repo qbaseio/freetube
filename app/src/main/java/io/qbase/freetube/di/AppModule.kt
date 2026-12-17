@@ -16,6 +16,12 @@ import io.qbase.freetube.core.network.OkHttpNewPipeDownloader
 import io.qbase.freetube.core.util.IoDispatcher
 import io.qbase.freetube.data.db.AppDatabase
 import io.qbase.freetube.data.db.DownloadDao
+import io.qbase.freetube.data.db.FeedDao
+import io.qbase.freetube.data.db.HistoryDao
+import io.qbase.freetube.data.db.LocalPlaylistDao
+import io.qbase.freetube.data.db.SubscriptionDao
+import io.qbase.freetube.data.extractor.YoutubeExtractor
+import io.qbase.freetube.data.repository.ChannelUploadsSource
 import io.qbase.freetube.data.db.SearchHistoryDao
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -56,6 +62,18 @@ object AppModule {
     fun provideDownloadDao(db: AppDatabase): DownloadDao = db.downloadDao()
 
     @Provides
+    fun provideSubscriptionDao(db: AppDatabase): SubscriptionDao = db.subscriptionDao()
+
+    @Provides
+    fun provideFeedDao(db: AppDatabase): FeedDao = db.feedDao()
+
+    @Provides
+    fun provideHistoryDao(db: AppDatabase): HistoryDao = db.historyDao()
+
+    @Provides
+    fun provideLocalPlaylistDao(db: AppDatabase): LocalPlaylistDao = db.localPlaylistDao()
+
+    @Provides
     @Singleton
     fun providePreferencesDataStore(@ApplicationContext context: Context): DataStore<Preferences> =
         PreferenceDataStoreFactory.create { context.preferencesDataStoreFile("settings") }
@@ -68,4 +86,10 @@ object AppModule {
 abstract class BindingsModule {
     @Binds
     abstract fun bindNewPipeDownloader(impl: OkHttpNewPipeDownloader): Downloader
+
+    companion object {
+        @Provides
+        fun provideChannelUploadsSource(extractor: YoutubeExtractor): ChannelUploadsSource =
+            ChannelUploadsSource(extractor::channelUploads)
+    }
 }

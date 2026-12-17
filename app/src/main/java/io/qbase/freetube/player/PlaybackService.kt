@@ -10,6 +10,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -17,18 +18,20 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import dagger.hilt.android.AndroidEntryPoint
 import io.qbase.freetube.MainActivity
-import io.qbase.freetube.core.model.AppException
 import io.qbase.freetube.core.model.Outcome
 import io.qbase.freetube.data.prefs.BackgroundMode
 import io.qbase.freetube.data.prefs.Settings
 import io.qbase.freetube.data.prefs.SettingsRepository
+import io.qbase.freetube.data.extractor.YoutubeLinks
+import io.qbase.freetube.data.repository.HistoryRepository
 import io.qbase.freetube.download.storage.DownloadFolder
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.guava.future
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -45,6 +48,7 @@ class PlaybackService : MediaSessionService() {
     @Inject lateinit var settingsRepository: SettingsRepository
     @Inject lateinit var mediaSourceFactory: MediaSource.Factory
     @Inject lateinit var downloadFolder: DownloadFolder
+    @Inject lateinit var history: HistoryRepository
 
     private val scope = MainScope()
     private var session: MediaSession? = null
@@ -53,6 +57,9 @@ class PlaybackService : MediaSessionService() {
 
     /** Items already re-resolved after an HTTP 403, so an item that keeps failing doesn't loop. */
     private val refreshedAfterForbidden = mutableSetOf<String>()
+
+    /** The current item as of the last transition, to mark it watched when playback moves on by itself. */
+    private var historyItem: MediaItem? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -81,6 +88,13 @@ class PlaybackService : MediaSessionService() {
             .build()
 
         scope.launch { settingsRepository.settings.collect { settings = it } }
+        // Watch history: the position is saved every few seconds while playing, and on pause.
+        scope.launch {
+            while (true) {
+                delay(HISTORY_SAVE_INTERVAL_MS)
+                if (player.isPlaying) saveHistory()
+            }
+        }
         ProcessLifecycleOwner.get().lifecycle.addObserver(appVisibility)
     }
 
@@ -104,39 +118,87 @@ class PlaybackService : MediaSessionService() {
     }
 
     private val sessionCallback = object : MediaSession.Callback {
-        /** Controllers send items with only a media id (the video id); resolve them to playable items here. */
+        /**
+         * Controllers send items with only a media id (the video id) and metadata. Each gets a placeholder URI;
+         * [ResolvingMediaSource] fetches its streams when the player prepares it (DESIGN.md §7.4), so adding a
+         * whole playlist costs no requests.
+         *
+         * Answered synchronously on purpose: the session applies the next commands of the controller (a seek
+         * to the added item, play) only in order if this future is already complete.
+         */
         override fun onAddMediaItems(
             mediaSession: MediaSession,
             controller: MediaSession.ControllerInfo,
             mediaItems: MutableList<MediaItem>,
-        ): ListenableFuture<MutableList<MediaItem>> = scope.future {
-            mediaItems.map { item ->
-                if (item.localConfiguration != null) return@map item
-                // A downloaded file: play it only if it lies in a folder the user granted (controllers are untrusted).
-                item.requestMetadata.mediaUri?.let { uri ->
-                    if (!downloadFolder.isInGrantedFolder(uri)) throw SecurityException("not a downloaded file: $uri")
-                    return@map item.buildUpon().setUri(uri).build()
-                }
-                when (val resolved = resolver.resolve(item.mediaId)) {
-                    is Outcome.Success -> resolved.value
-                    is Outcome.Failure -> throw AppException(resolved.error)
-                }
-            }.toMutableList()
+        ): ListenableFuture<MutableList<MediaItem>> = try {
+            Futures.immediateFuture(mediaItems.map(::playableItem).toMutableList())
+        } catch (e: IllegalArgumentException) {
+            Futures.immediateFailedFuture(e)
+        } catch (e: SecurityException) {
+            Futures.immediateFailedFuture(e)
         }
     }
 
     private val playerListener = object : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             refreshedAfterForbidden.clear()
-            if (mediaItem?.localConfiguration?.tag is PlaybackPlan.Dash) applyDefaultQuality()
+            // Queued items are resolved only now, so their plan isn't known yet: reset quality for every item.
+            applyDefaultQuality()
+            val previous = historyItem
+            historyItem = mediaItem
+            if (previous != null && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+                // It played to the end: save it as watched, so it starts over next time.
+                MediaItems.toVideo(previous).durationSec?.let { saveHistory(previous, it * 1000) }
+            }
+        }
+
+        override fun onIsPlayingChanged(isPlaying: Boolean) = saveHistory()
+
+        /**
+         * Videos added after the queue played to its end ("Add to queue", "Play next") start playing. This lives
+         * here rather than in the controller: the controller's follow-up seek isn't applied in order with the add.
+         */
+        override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+            if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED &&
+                player.playbackState == Player.STATE_ENDED &&
+                player.hasNextMediaItem()
+            ) {
+                player.seekToNextMediaItem()
+                player.play()
+            }
         }
 
         override fun onPlayerError(error: PlaybackException) {
             val item = player.currentMediaItem ?: return
-            if (error.httpStatus() in EXPIRED_URL_STATUSES && refreshedAfterForbidden.add(item.mediaId)) {
-                refreshExpiredItem(item)
+            when {
+                error.httpStatus() in EXPIRED_URL_STATUSES && refreshedAfterForbidden.add(item.mediaId) ->
+                    refreshExpiredItem(item)
+                // A queued video that can't be played (removed, private, …): go on with the queue.
+                error.isResolveFailure() && player.hasNextMediaItem() -> {
+                    player.seekToNextMediaItem()
+                    player.prepare()
+                }
             }
         }
+    }
+
+    /** A controller's item made playable: a granted downloaded file, or a placeholder for [ResolvingMediaSource]. */
+    private fun playableItem(item: MediaItem): MediaItem {
+        if (item.localConfiguration != null) return item
+        // A downloaded file: play it only if it lies in a folder the user granted (controllers are untrusted).
+        item.requestMetadata.mediaUri?.let { uri ->
+            if (!downloadFolder.isInGrantedFolder(uri)) throw SecurityException("not a downloaded file: $uri")
+            return item.buildUpon().setUri(uri).build()
+        }
+        require(YoutubeLinks.parseVideoId(item.mediaId) == item.mediaId) { "not a video id: ${item.mediaId}" }
+        return item.buildUpon().setUri(MediaItems.videoUri(item.mediaId)).build()
+    }
+
+    private fun saveHistory(item: MediaItem? = player.currentMediaItem, positionMs: Long = player.currentPosition) {
+        item ?: return
+        val video = MediaItems.toVideo(item)
+        if (video.title.isBlank()) return
+        scope.launch { history.record(video, positionMs) }
     }
 
     /** "Auto" quality: no fixed track, ABR capped at the default height for the current network. */
@@ -178,6 +240,10 @@ class PlaybackService : MediaSessionService() {
 
     private companion object {
         val EXPIRED_URL_STATUSES = setOf(403, 410)
+        const val HISTORY_SAVE_INTERVAL_MS = 5_000L
+
+        fun PlaybackException.isResolveFailure(): Boolean =
+            generateSequence<Throwable>(cause) { it.cause }.any { it is ResolvingMediaSource.ResolveException }
 
         fun PlaybackException.httpStatus(): Int? =
             generateSequence<Throwable>(cause) { it.cause }

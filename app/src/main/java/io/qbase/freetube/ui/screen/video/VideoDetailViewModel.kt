@@ -12,6 +12,16 @@ import io.qbase.freetube.core.model.Outcome
 import io.qbase.freetube.core.model.VideoDetail
 import io.qbase.freetube.data.repository.DownloadRepository
 import io.qbase.freetube.data.repository.VideoRepository
+import io.qbase.freetube.data.repository.HistoryRepository
+import io.qbase.freetube.data.repository.SubscriptionRepository
+import io.qbase.freetube.core.model.ChannelRef
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import io.qbase.freetube.download.AudioDownloadOption
 import io.qbase.freetube.download.DownloadSpec
 import io.qbase.freetube.download.VideoDownloadOption
@@ -56,6 +66,8 @@ class VideoDetailViewModel @Inject constructor(
     private val playerConnection: PlayerConnection,
     private val downloads: DownloadRepository,
     private val folder: DownloadFolder,
+    private val subscriptions: SubscriptionRepository,
+    private val history: HistoryRepository,
 ) : ViewModel() {
 
     private val videoId = savedStateHandle.toRoute<VideoRoute>().id
@@ -74,8 +86,27 @@ class VideoDetailViewModel @Inject constructor(
     /** Opening a video page starts it once; coming back to the page later doesn't take over the player. */
     private var autoplayed = false
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val isSubscribed: StateFlow<Boolean> = _state
+        .map { (it as? VideoDetailUiState.Loaded)?.detail?.summary?.channelUrl }
+        .distinctUntilChanged()
+        .flatMapLatest { url -> if (url == null) flowOf(false) else subscriptions.observeIsSubscribed(url) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
     init {
         load()
+    }
+
+    fun toggleSubscription() {
+        val detail = (_state.value as? VideoDetailUiState.Loaded)?.detail ?: return
+        val url = detail.summary.channelUrl ?: return
+        viewModelScope.launch {
+            if (isSubscribed.value) {
+                subscriptions.unsubscribe(url)
+            } else {
+                subscriptions.subscribe(ChannelRef(url, detail.summary.channelName, detail.channelAvatarUrl))
+            }
+        }
     }
 
     fun load() {
@@ -86,7 +117,8 @@ class VideoDetailViewModel @Inject constructor(
                     val playable = result.value.isPlayable()
                     if (playable && !autoplayed) {
                         autoplayed = true
-                        playerConnection.play(result.value.summary)
+                        // Continue where the user stopped last time (DESIGN.md §5.4).
+                        playerConnection.play(result.value.summary, history.resumePositionMs(result.value.summary))
                     }
                     val streams = result.value.streams
                     val duration = result.value.summary.durationSec
@@ -133,6 +165,7 @@ class VideoDetailViewModel @Inject constructor(
     }
 
     fun play() {
-        (_state.value as? VideoDetailUiState.Loaded)?.let { playerConnection.play(it.detail.summary) }
+        val video = (_state.value as? VideoDetailUiState.Loaded)?.detail?.summary ?: return
+        viewModelScope.launch { playerConnection.play(video, history.resumePositionMs(video)) }
     }
 }

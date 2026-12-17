@@ -11,6 +11,7 @@ import io.qbase.freetube.core.model.PageCursor
 import io.qbase.freetube.core.model.PlaylistDetail
 import io.qbase.freetube.core.model.SearchFilter
 import io.qbase.freetube.core.model.VideoDetail
+import io.qbase.freetube.core.model.VideoSummary
 import io.qbase.freetube.core.util.IoDispatcher
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
@@ -22,6 +23,7 @@ import org.schabi.newpipe.extractor.channel.ChannelInfo
 import org.schabi.newpipe.extractor.channel.tabs.ChannelTabInfo
 import org.schabi.newpipe.extractor.channel.tabs.ChannelTabs
 import org.schabi.newpipe.extractor.downloader.Downloader
+import org.schabi.newpipe.extractor.feed.FeedInfo
 import org.schabi.newpipe.extractor.kiosk.KioskInfo
 import org.schabi.newpipe.extractor.linkhandler.ListLinkHandler
 import org.schabi.newpipe.extractor.localization.ContentCountry
@@ -30,6 +32,7 @@ import org.schabi.newpipe.extractor.playlist.PlaylistInfo
 import org.schabi.newpipe.extractor.search.SearchInfo
 import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeSearchQueryHandlerFactory
 import org.schabi.newpipe.extractor.stream.StreamInfo
+import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import java.io.Serializable
 import java.util.Locale
 import javax.inject.Inject
@@ -113,6 +116,26 @@ class YoutubeExtractor @Inject constructor(
         }
     }
 
+    /**
+     * Latest uploads of a channel for the subscriptions feed (newest first, about 15).
+     * Uses the channel's RSS feed: one small request, but no durations. If the feed fails, falls back to the
+     * first page of the channel's Videos tab.
+     */
+    suspend fun channelUploads(channelUrl: String): List<VideoSummary> = withContext(io) {
+        val fromFeed = runCatching { FeedInfo.getInfo(YouTube, channelUrl) }
+            .getOrNull()
+            ?.takeIf { it.errors.isEmpty() }
+            ?.relatedItems
+            ?.mapNotNull { it.toVideoSummary()?.withoutFeedDateText() }
+        if (fromFeed != null) return@withContext fromFeed
+        val info = ChannelInfo.getInfo(YouTube, channelUrl)
+        val videosTab = info.tabs.firstOrNull { it.contentFilters.firstOrNull() == ChannelTabs.VIDEOS }
+            ?: return@withContext emptyList()
+        ChannelTabInfo.getInfo(YouTube, videosTab).relatedItems
+            .filterIsInstance<StreamInfoItem>()
+            .mapNotNull { it.toVideoSummary() }
+    }
+
     /** Playlist header plus its first page of videos; later pages come from [playlistPage]. */
     suspend fun playlist(url: String): PlaylistDetail = withContext(io) {
         val info = PlaylistInfo.getInfo(YouTube, url)
@@ -170,3 +193,6 @@ private fun String.toTabKind(): ChannelTabKind? = when (this) {
     ChannelTabs.PODCASTS -> ChannelTabKind.PODCASTS
     else -> null
 }
+
+/** RSS gives an ISO timestamp as the "textual" date; drop it so the UI formats [VideoSummary.uploadedAtEpochMs]. */
+private fun VideoSummary.withoutFeedDateText() = if (uploadedAtEpochMs != null) copy(uploadedText = null) else this

@@ -16,6 +16,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import io.qbase.freetube.core.network.USER_AGENT
 import io.qbase.freetube.player.FreeTubeMediaSourceFactory
+import io.qbase.freetube.player.PlaybackResolver
 import okhttp3.OkHttpClient
 import java.io.File
 import javax.inject.Singleton
@@ -38,7 +39,12 @@ object PlayerModule {
         )
 
     @Provides
-    fun provideMediaSourceFactory(@ApplicationContext context: Context, client: OkHttpClient, cache: SimpleCache): MediaSource.Factory {
+    fun provideMediaSourceFactory(
+        @ApplicationContext context: Context,
+        client: OkHttpClient,
+        cache: SimpleCache,
+        resolver: PlaybackResolver,
+    ): MediaSource.Factory {
         // Same client and User-Agent as the extractor that resolved the URLs.
         val http = OkHttpDataSource.Factory(client).setUserAgent(USER_AGENT)
         val cached = CacheDataSource.Factory()
@@ -47,6 +53,11 @@ object PlayerModule {
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
         // Downloaded files are content:// documents; DefaultDataSource reads those directly and sends http(s) upstream.
         val local = DefaultDataSource.Factory(context, cached)
-        return FreeTubeMediaSourceFactory(cachedDataSource = cached, liveDataSource = http, localDataSource = local)
+        return FreeTubeMediaSourceFactory(
+            cachedDataSource = cached,
+            liveDataSource = http,
+            localDataSource = local,
+            resolve = { resolver.resolve(it) },
+        )
     }
 }
