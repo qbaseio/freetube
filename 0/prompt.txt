@@ -1,0 +1,25 @@
+Plan for below updates:
+1. Add option to enable android app running logs in "Settings" as Image 1.
+2. User can see the running logs by access "Logging" tab next to "Search", "Download" and "Library" tab in the Image 2
+
+---
+
+now update the DESIGN.md and related documents first. Do not make change to the code yet
+
+---
+
+start the code on feature/logging
+
+---
+
+<task-notification>
+<task-id>bn9raku61</task-id>
+<tool-use-id>toolu_01SEcEUGVRybjrJv6UYp22Dz</tool-use-id>
+<output-file>/tmp/claude-1000/-home-claude-projects-et-freetube/aee61d12-9e38-4ac5-8534-1379d2d2a16e/tasks/bn9raku61.output</output-file>
+<status>completed</status>
+<summary>Background command "~/Android/Sdk/emulator/emulator -avd api37 -no-window -no-audio -no-snapshot-save -feature -HardwareDecoder -gpu swiftshader_indirect" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+run the release build check first, then commit
