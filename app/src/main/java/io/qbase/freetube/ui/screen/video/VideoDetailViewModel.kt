@@ -100,6 +100,14 @@ class VideoDetailViewModel @Inject constructor(
 
     fun setSleepTimer(minutes: Int) = playerConnection.setSleepTimer(minutes)
 
+    /** The "Autoplay related videos" setting, behind the player's autoplay switch (DESIGN.md §7.4). */
+    val autoplay: StateFlow<Boolean> = settings.settings.map { it.autoplayRelated }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    fun setAutoplay(on: Boolean) {
+        viewModelScope.launch { settings.update { it.copy(autoplayRelated = on) } }
+    }
+
     private val _events = Channel<VideoDetailEvent>(Channel.BUFFERED)
     val events: Flow<VideoDetailEvent> = _events.receiveAsFlow()
 

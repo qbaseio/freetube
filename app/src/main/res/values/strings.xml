@@ -54,6 +54,19 @@
     <string name="player_error_network">Playback stopped: network error.</string>
     <string name="player_not_playable">This video has no stream the player can play.</string>
     <string name="player_play_here">Play this video</string>
+    <string name="player_collapse">Back</string>
+    <string name="player_settings">Player settings</string>
+    <string name="player_quality">Quality</string>
+    <string name="player_speed">Playback speed</string>
+    <string name="player_speed_normal">Normal</string>
+    <string name="player_autoplay_on">Autoplay is on</string>
+    <string name="player_autoplay_off">Autoplay is off</string>
+    <string name="player_previous">Previous video</string>
+    <string name="player_next">Next video</string>
+    <plurals name="player_seek_seconds">
+        <item quantity="one">%1$d second</item>
+        <item quantity="other">%1$d seconds</item>
+    </plurals>
 
     <!-- Channel -->
     <string name="channel_tab_videos">Videos</string>

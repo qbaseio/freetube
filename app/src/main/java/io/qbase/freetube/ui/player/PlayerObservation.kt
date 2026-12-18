@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,6 +33,8 @@ class PlayerObservation(player: Player) {
         private set
     var videoWidth by mutableIntStateOf(player.videoSize.width)
         private set
+    var playbackSpeed by mutableFloatStateOf(player.playbackParameters.speed)
+        private set
 
     fun update(player: Player) {
         playbackState = player.playbackState
@@ -42,6 +45,7 @@ class PlayerObservation(player: Player) {
         trackParameters = player.trackSelectionParameters
         videoHeight = player.videoSize.height
         videoWidth = player.videoSize.width
+        playbackSpeed = player.playbackParameters.speed
     }
 }
 

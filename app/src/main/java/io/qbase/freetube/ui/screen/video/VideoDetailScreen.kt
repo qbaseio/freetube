@@ -72,6 +72,9 @@ import io.qbase.freetube.ui.player.rememberQueueState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import io.qbase.freetube.ui.components.VideoThumbnail
+import io.qbase.freetube.player.MediaItems
+import androidx.compose.ui.zIndex
+import androidx.compose.foundation.shape.CircleShape
 import io.qbase.freetube.ui.components.videoStatsLine
 import io.qbase.freetube.ui.format.compactCount
 import io.qbase.freetube.ui.format.formatDuration
@@ -96,6 +99,33 @@ fun VideoDetailScreen(
     // Only this video's segments (the extras may still describe the previous item for a moment).
     val segments = if (playingHere && segmentsFor == loaded?.detail?.summary?.id) allSegments else emptyList()
     val inPip = rememberIsInPip()
+    val autoplay by viewModel.autoplay.collectAsStateWithLifecycle()
+    val chapters = loaded?.detail?.chapters.orEmpty()
+    // Previous / next open the page of the video they skip to, as in YouTube; plain auto-advances don't.
+    var followQueue by remember { mutableStateOf(false) }
+    val currentId = controller?.let { rememberPlayerObservation(it).mediaId }
+    LaunchedEffect(currentId) {
+        val pageId = loaded?.detail?.summary?.id
+        if (followQueue && currentId != pageId) {
+            followQueue = false
+            if (currentId != null && MediaItems.isVideoId(currentId)) actions.openVideo(currentId)
+        }
+    }
+    val onPrevious = {
+        controller?.let { player ->
+            // seekToPrevious only changes item near the start of this one; otherwise it restarts it.
+            followQueue = player.hasPreviousMediaItem() && player.currentPosition <= player.maxSeekToPreviousPosition
+            player.seekToPrevious()
+        }
+        Unit
+    }
+    val onNext = {
+        controller?.let { player ->
+            followQueue = player.hasNextMediaItem()
+            player.seekToNext()
+        }
+        Unit
+    }
     var playerBounds by remember { mutableStateOf<android.graphics.Rect?>(null) }
     controller?.let { player ->
         val observation = rememberPlayerObservation(player)
@@ -118,8 +148,13 @@ fun VideoDetailScreen(
             modifier = Modifier.fillMaxSize(),
             sleepTimer = sleepTimer,
             onSetSleepTimer = viewModel::setSleepTimer,
+            autoplay = autoplay,
+            onSetAutoplay = viewModel::setAutoplay,
+            onPrevious = onPrevious,
+            onNext = onNext,
             isInPip = inPip,
             segments = segments,
+            chapters = chapters,
         )
         return
     }
@@ -172,7 +207,8 @@ fun VideoDetailScreen(
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
-            TopAppBar(
+            // A loaded page starts with the player, whose chevron goes back.
+            if (loaded == null) TopAppBar(
                 title = {},
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -200,8 +236,13 @@ fun VideoDetailScreen(
                             controller = controller.takeIf { playingHere },
                             onPlay = viewModel::play,
                             onEnterFullscreen = fullscreen::enter,
+                            onBack = onBack,
                             sleepTimer = sleepTimer,
                             onSetSleepTimer = viewModel::setSleepTimer,
+                            autoplay = autoplay,
+                            onSetAutoplay = viewModel::setAutoplay,
+                            onPrevious = onPrevious,
+                            onNext = onNext,
                             onBounds = { playerBounds = it },
                             segments = segments,
                         )
@@ -225,7 +266,8 @@ private fun VideoDetailContent(
 ) {
     val video = detail.summary
     LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
-        item(key = "player") { player() }
+        // Above the next items: the seek bar's thumb straddles the player's bottom edge.
+        item(key = "player") { Box(Modifier.zIndex(1f)) { player() } }
         item(key = "title") {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                 Text(video.title, style = MaterialTheme.typography.titleMedium)
@@ -312,8 +354,13 @@ private fun PlayerArea(
     controller: Player?,
     onPlay: () -> Unit,
     onEnterFullscreen: () -> Unit,
+    onBack: () -> Unit,
     sleepTimer: SleepTimer,
     onSetSleepTimer: (Int) -> Unit,
+    autoplay: Boolean,
+    onSetAutoplay: (Boolean) -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
     onBounds: (android.graphics.Rect) -> Unit,
     segments: List<PlannedSegment>,
 ) {
@@ -325,9 +372,15 @@ private fun PlayerArea(
             isFullscreen = false,
             onToggleFullscreen = onEnterFullscreen,
             modifier = modifier,
+            onCollapse = onBack,
             sleepTimer = sleepTimer,
             onSetSleepTimer = onSetSleepTimer,
+            autoplay = autoplay,
+            onSetAutoplay = onSetAutoplay,
+            onPrevious = onPrevious,
+            onNext = onNext,
             segments = segments,
+            chapters = state.detail.chapters,
         )
         return
     }
@@ -346,6 +399,20 @@ private fun PlayerArea(
                 color = Color.White,
                 style = MaterialTheme.typography.labelMedium,
                 modifier = Modifier.background(Color.Black.copy(alpha = 0.6f)).padding(8.dp),
+            )
+        }
+        IconButton(
+            onClick = onBack,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(4.dp)
+                .background(Color.Black.copy(alpha = 0.35f), CircleShape),
+        ) {
+            Icon(
+                painterResource(R.drawable.ic_keyboard_arrow_down),
+                contentDescription = stringResource(R.string.player_collapse),
+                tint = Color.White,
+                modifier = Modifier.size(28.dp),
             )
         }
     }
