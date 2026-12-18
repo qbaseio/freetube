@@ -1,0 +1,15 @@
+As per the video at tmp/yt-playlist.webm, when user click to play a video from a youtube playlist the ralated videos shown up as the suggestion. This is not the same as official youtube app that keep the other videos in the same playlist as related video as in attached screenshot. Let plan to update FreeTube behavior the same as YouTube official app while playing a playlist
+
+---
+
+<task-notification>
+<task-id>bseuqmde3</task-id>
+<tool-use-id>toolu_01Rx1KducSqAhSZgx4PvhxF5</tool-use-id>
+<output-file>/tmp/claude-1000/-home-claude-projects-et-freetube/395f1286-4e26-4041-aea3-2b1e01313a8f/tasks/bseuqmde3.output</output-file>
+<status>completed</status>
+<summary>Background command "emulator -avd api37 -feature -HardwareDecoder -no-window -no-audio -no-boot-anim -no-snapshot-save &gt; /tmp/claude-1000/s/164541049693/scratchpad/emu.log 2&gt;&amp;1" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+create a feature from dev and commit changes to it
