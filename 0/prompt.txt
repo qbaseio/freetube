@@ -1,0 +1,5 @@
+Update the home page of FreeTube (Image 1) to make its look and feel same as YouTube official app home (Image 2). Do not include Shorts kiosk.
+
+---
+
+create feature branch from dev and commit the changes
