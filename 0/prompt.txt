@@ -1,0 +1,17 @@
+Remove the magnifying glass in the home page
+
+---
+
+continue yout work
+
+---
+
+capture your test for above changes to an webm file and put it to the tmp directory of this project directory
+
+---
+
+I installed ffmpeg on this machine. Now let's capture the Subscriptions tab to see how to search there
+
+---
+
+commit the search pill change
