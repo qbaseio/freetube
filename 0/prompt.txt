@@ -1,0 +1,9 @@
+what is R8 release? why does it cause the issue?
+
+---
+
+start evaluate security holes for android app if possible and provide the fix to new git fix branch created from dev
+
+---
+
+let's continue
