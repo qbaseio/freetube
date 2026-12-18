@@ -89,7 +89,7 @@ fun HomeScreen(
         topBar = {
             Column {
                 BrandTopBar(
-                    onOpenSearch = onOpenSearch,
+                    onOpenSearch = null,
                     onOpenSettings = onOpenSettings,
                     scrollBehavior = scrollBehavior,
                     actions = {
@@ -118,10 +118,9 @@ fun HomeScreen(
             // A fresh list state per category, so switching categories starts at the top.
             key(selected) {
                 LazyColumn(state = rememberLazyListState(), contentPadding = PaddingValues(top = 4.dp, bottom = 16.dp)) {
+                    item(key = "search") { SearchPill(onOpenSearch) }
                     if (hasSubscriptions == false) {
-                        item(key = "welcome") {
-                            Welcome(onOpenSearch = onOpenSearch)
-                        }
+                        item(key = "welcome") { TrySearchingCard() }
                     }
                     pagedItems(kioskItems, key = ListItem::url, emptyText = emptyText) { item ->
                         if (item is ListItem.Video) {
@@ -200,24 +199,31 @@ private fun CategoryChip(label: String, selected: Boolean, onClick: () -> Unit) 
     }
 }
 
-/** Shown while there are no subscriptions: a search pill and a "Try searching" card. */
+/** Home's way into Search (its header has no search icon): a pill that looks like a search field. */
 @Composable
-private fun Welcome(onOpenSearch: () -> Unit) {
+private fun SearchPill(onOpenSearch: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier
+            .padding(horizontal = 12.dp)
+            .padding(top = 8.dp, bottom = 16.dp)
+            .fillMaxWidth()
+            .height(40.dp)
+            .clip(CircleShape)
+            .background(colors.surfaceVariant)
+            .clickable(onClick = onOpenSearch)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(stringResource(R.string.home_search_hint), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+/** Shown while there are no subscriptions, as YouTube does with no watch history. */
+@Composable
+private fun TrySearchingCard() {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.padding(horizontal = 12.dp).padding(top = 8.dp, bottom = 20.dp)) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .height(40.dp)
-                .clip(CircleShape)
-                .background(colors.surfaceVariant)
-                .clickable(onClick = onOpenSearch)
-                .padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(stringResource(R.string.home_search_hint), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
-        }
-        Spacer(Modifier.height(24.dp))
         Card(
             shape = RoundedCornerShape(12.dp),
             colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerHigh),

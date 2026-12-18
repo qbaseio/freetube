@@ -26,13 +26,14 @@ import io.qbase.freetube.R
 
 /**
  * Top bar of the browsing tabs, laid out like YouTube's: FreeTube's mark and wordmark (or a [title])
- * on the left; [actions], Search and Settings on the right. It keeps the surface color when content
+ * on the left; [actions], Search (unless [onOpenSearch] is null) and Settings on the right. It keeps the surface color when content
  * scrolls under it, and with an enter-always [scrollBehavior] it hides on scroll down.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BrandTopBar(
-    onOpenSearch: () -> Unit,
+    /** Null hides the search icon (Home has its own search pill). */
+    onOpenSearch: (() -> Unit)?,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
     title: String? = null,
@@ -49,8 +50,10 @@ fun BrandTopBar(
         },
         actions = {
             actions()
-            IconButton(onClick = onOpenSearch) {
-                Icon(painterResource(R.drawable.ic_search), contentDescription = stringResource(R.string.nav_search))
+            if (onOpenSearch != null) {
+                IconButton(onClick = onOpenSearch) {
+                    Icon(painterResource(R.drawable.ic_search), contentDescription = stringResource(R.string.nav_search))
+                }
             }
             SettingsButton(onOpenSettings)
         },
