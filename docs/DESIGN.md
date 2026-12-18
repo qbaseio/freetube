@@ -602,7 +602,7 @@ No storage permission goes in the manifest: access to the download folder is gra
 
 ### 9.1 Release build (M6)
 
-- R8 shrinks and optimizes the whole app (`optimization { enable = true }`, AGP 9 DSL). Keep rules are in `app/src/main/keepRules/rules.keep`: Rhino (NewPipe runs YouTube's player JavaScript with it, and it loads parts of itself by reflection) and NewPipe's relative-date patterns (loaded by class name). Everything else ships its own consumer rules.
+- R8 shrinks and optimizes the whole app (`optimization { enable = true }`, AGP 9 DSL). Keep rules are in `app/src/main/keepRules/rules.keep`: Rhino (NewPipe runs YouTube's player JavaScript with it, and it loads parts of itself by reflection) NewPipe's relative-date patterns (loaded by class name), and the fields of protobuf-lite messages (protobuf-javalite, which NewPipe uses for playlist continuations, reads them by name and ships no rules; without them every YouTube playlist fails with `NoSuchFieldException: browseId_`). Everything else ships its own consumer rules.
 - Signing: if a gitignored `keystore.properties` exists at the root (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`), the release is signed with it; otherwise `assembleRelease` produces an unsigned APK (`app-release-unsigned.apk`) to sign with `apksigner`.
 - R8 problems surface only at runtime: after changing keep rules or dependencies, install a release build and play a video (that exercises the extractor and Rhino).
 
