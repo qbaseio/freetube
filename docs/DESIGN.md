@@ -529,7 +529,7 @@ The `MediaSession` playlist is the queue. `MediaItem.mediaId = videoId`, and `Me
 ### 7.5 Sleep timer (M6)
 
 The sleep timer lives in `PlaybackService`, so it fires with the screen off. Choices: 15, 30, 45, 60, 90 minutes or **End of video**.
-- Controllers set it with the custom session command `SleepTimer.ACTION` (offered only to the app's own controller, in `onConnect`). The service publishes the state in the session extras; `PlayerConnection.sleepTimer` reads them, and the player's bedtime button shows the time left.
+- Controllers set it with the custom session command `SleepTimer.ACTION` (offered only to the app's own controller, in `onConnect`). The service publishes the state in the session extras; `PlayerConnection.sleepTimer` reads them. It is set from the player's settings sheet (gear), and while it runs a bedtime chip in the player's top bar shows the time left.
 - A timed timer pauses the player from a coroutine. *End of video* uses ExoPlayer's `pauseAtEndOfMediaItems` and clears itself when that pause happens, or when the queue ends; it then suppresses auto-play.
 - Set while the queue has already ended, *End of video* waits for the next video to end.
 
@@ -539,7 +539,13 @@ The sleep timer lives in `PlaybackService`, so it fires with the screen off. Cho
 
 - Bottom nav: **Home**, **Search**, **Downloads**, **Library**, plus **Logging** while in-app logging is on (M8, §15). Settings is reached from the top bar.
 - A persistent **mini-player** above the bottom nav, bound to `PlayerConnection` state. It is hidden on the page of the video that is playing; tapping it opens that page in the current tab.
-- Video detail: player on top (16:9). Full screen when the page's video is playing and the phone is in landscape, either rotated by hand or through the full-screen button (which locks landscape; Back or the button returns to portrait). `MainActivity` handles orientation changes itself (`configChanges`), so rotating doesn't recreate it.
+- Player controls (`VideoPlayer`, laid out like YouTube's). A tap shows or hides them; they hide 3 s after the last interaction while playing.
+  - **Top**: a chevron (back on the video page, out of full screen in full screen), the sleep-timer chip while a timer runs, the **autoplay** switch (the `playback.autoplayRelated` setting, §7.4) and a **gear**. The gear opens `PlayerSettingsSheet` with Quality, Playback speed (0.25×–2×, `Player.setPlaybackSpeed`) and Sleep timer (§7.5).
+  - **Middle**: previous, play/pause and next. Previous and next go through the queue and dim when unavailable. When they change the item, the page opens the new video's page.
+  - **Bottom**: the time, then the current chapter (`chapterAt`), and the full-screen button. A thin seek bar runs along the player's bottom edge, with buffered progress and SponsorBlock stripes. While the controls are hidden, a 2 dp progress line stays inline.
+  - **Double-tap** the left or right half to seek 10 s (`seekTarget`). Single taps on the same side within 0.7 s keep seeking.
+  - `seekTarget`, `chapterAt` and `formatSpeed` are pure and unit-tested (`PlayerGestures.kt`).
+- Video detail: player on top (16:9), with no app bar above it once the video has loaded. Full screen when the page's video is playing and the phone is in landscape, either rotated by hand or through the full-screen button (which locks landscape; Back or the button returns to portrait). `MainActivity` handles orientation changes itself (`configChanges`), so rotating doesn't recreate it.
 - Video detail action row below the player: **Download · Add to queue · Share · Subscribe · Audio-only toggle**.
 - Quality picker in the player (Auto / list of heights) and a separate download-quality sheet (§6.2).
 - Dynamic color (Material You), light/dark themes, edge-to-edge. The theme setting (System / Light / Dark) is applied in `MainActivity`, which also sets the system bar icon colors for it.
