@@ -1,0 +1,5 @@
+When click to youtube playlist, there is an error pops up as in Image attached. It works on emulator but happen on real device samsung galaxy A35. Let find its root cause
+
+---
+
+create bug branch and commit this

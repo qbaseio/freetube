@@ -1,0 +1,50 @@
+{
+  "cli_version": "0.14.1",
+  "checkpoint_id": "01MA3WTY1RJEJQE4HJVA5DBC7B",
+  "session_id": "5d69efad-579d-4ecb-986d-74dedd397261",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-18T06:18:40.31458774Z",
+  "branch": "bug/playlist-r8-protobuf",
+  "checkpoints_count": 1,
+  "save_step_count": 1,
+  "files_touched": [
+    "CLAUDE.md",
+    "app/src/main/keepRules/rules.keep",
+    "docs/DESIGN.md"
+  ],
+  "agent": "Claude Code",
+  "model": "claude-opus-5-5",
+  "turn_id": "8e9832426512",
+  "compact_transcript_start": 0,
+  "token_usage": {
+    "input_tokens": 60,
+    "cache_creation_tokens": 66311,
+    "cache_read_tokens": 1886155,
+    "output_tokens": 11125,
+    "api_call_count": 30
+  },
+  "session_token_usage": {
+    "input_tokens": 60,
+    "cache_creation_tokens": 66311,
+    "cache_read_tokens": 1886155,
+    "output_tokens": 11125,
+    "api_call_count": 30
+  },
+  "redaction": {
+    "replacements": 46,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 44,
+      "key_context": 2,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "session_metrics": {
+    "turn_count": 1
+  }
+}
