@@ -12,7 +12,9 @@ import io.qbase.freetube.core.model.ListItem
 import io.qbase.freetube.core.model.Outcome
 import io.qbase.freetube.core.model.PlaylistDetail
 import io.qbase.freetube.data.repository.BrowseRepository
+import io.qbase.freetube.core.model.VideoSummary
 import io.qbase.freetube.player.PlayerConnection
+import io.qbase.freetube.player.PlaylistContext
 import io.qbase.freetube.ui.navigation.PlaylistRoute
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -62,8 +64,18 @@ class PlaylistViewModel @Inject constructor(
         }
     }
 
-    /** Plays the videos loaded so far (YouTube pages long playlists); the queue resolves each when it plays. */
-    fun playAll(items: List<ListItem>) {
-        playerConnection.playAll(items.filterIsInstance<ListItem.Video>().map { it.video })
+    /**
+     * Plays the playlist from [video] (the first one for Play all), queued as this playlist (DESIGN.md §7.4).
+     * [items] are the videos loaded so far: YouTube pages long playlists, and the service appends the rest.
+     */
+    fun playFrom(items: List<ListItem>, video: VideoSummary?) {
+        val playlist = (_state.value as? PlaylistUiState.Loaded)?.playlist ?: return
+        val videos = items.filterIsInstance<ListItem.Video>().map { it.video }
+        val start = video?.let { v -> videos.indexOfFirst { it.id == v.id } }?.coerceAtLeast(0) ?: 0
+        playerConnection.playAll(
+            videos,
+            start,
+            PlaylistContext(playlist.name, playlist.uploaderName, playlist.url, playlist.videoCount),
+        )
     }
 }

@@ -4,14 +4,18 @@ import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Environment
 import android.provider.DocumentsContract
 import android.webkit.MimeTypeMap
 import androidx.documentfile.provider.DocumentFile
 import dagger.hilt.android.qualifiers.ApplicationContext
+import io.qbase.freetube.core.logging.appLog
 import io.qbase.freetube.core.util.IoDispatcher
 import io.qbase.freetube.data.prefs.SettingsRepository
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
@@ -25,13 +29,16 @@ data class ExportedFile(val uri: String, val name: String, val size: Long)
 
 /** Copies finished files into the user's download folder. Separate from [DownloadFolder] so the engine can be tested. */
 interface DownloadExporter {
-    /** @throws FolderAccessLostException if the folder can't be used; nothing is left behind in it then. */
-    suspend fun export(source: File, subfolder: String, displayName: String): ExportedFile
+    /**
+     * Copies [source] into the [playlist] folder, created if missing (DESIGN.md §6.8).
+     * @throws FolderAccessLostException if the folder can't be used; nothing is left behind in it then.
+     */
+    suspend fun export(source: File, playlist: String, displayName: String): ExportedFile
 }
 
 /**
- * The download folder the user picked through the system folder picker (Storage Access Framework).
- * The tree Uri is stored in settings; the persisted grant survives reboots and updates.
+ * The download folder, always `Download/FreeTube` (DESIGN.md §6.7), granted through the system folder picker
+ * (Storage Access Framework). The tree Uri is stored in settings; the persisted grant survives reboots and updates.
  */
 @Singleton
 class DownloadFolder @Inject constructor(
@@ -43,31 +50,45 @@ class DownloadFolder @Inject constructor(
 
     suspend fun treeUri(): Uri? = settings.settings.first().downloadFolderUri?.let(Uri::parse)
 
-    /** True if a folder is set, the app still holds read and write access to it, and it still exists. */
-    suspend fun isUsable(): Boolean = withContext(io) { treeUri()?.let(::usableRoot) != null }
+    /**
+     * True if the folder is `Download/FreeTube`, the app still holds read and write access to it, and it still
+     * exists. An install set to another folder before M10 must grant `Download/FreeTube` first.
+     */
+    suspend fun isUsable(): Boolean = withContext(io) { treeUri()?.takeIf(::isFreeTube)?.let(::usableRoot) != null }
 
-    /** Keeps access to [tree] (picked with `OpenDocumentTree`) and makes it the folder for new downloads. */
-    suspend fun grant(tree: Uri) = withContext(io) {
+    /**
+     * Creates `Download/FreeTube` if it is missing, so the picker can open inside it; apps may create folders in
+     * `Download/` without a permission. False if it still doesn't exist (a build that refuses): the user then
+     * creates it in the picker (DESIGN.md §6.7).
+     */
+    suspend fun prepare(): Boolean = withContext(io) {
+        val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), FREETUBE_FOLDER_NAME)
+        val ok = runCatching { dir.isDirectory || dir.mkdirs() }.getOrDefault(false)
+        if (!ok) appLog.warning("Could not create Download/$FREETUBE_FOLDER_NAME; the user creates it in the picker")
+        ok
+    }
+
+    /**
+     * Keeps access to [tree] (picked with `OpenDocumentTree`) and makes it the download folder, if it is
+     * `Download/FreeTube`. Any other folder is refused and its permission not kept: returns false.
+     */
+    suspend fun grant(tree: Uri): Boolean = withContext(io) {
+        if (!isFreeTube(tree)) return@withContext false
         resolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
         // Older grants are kept: files exported there earlier stay playable from the Downloads screen.
         settings.update { it.copy(downloadFolderUri = tree.toString()) }
+        true
     }
 
-    /** A readable name for the folder, e.g. "Download/FreeTube". */
-    suspend fun displayName(): String? = withContext(io) {
-        val tree = treeUri() ?: return@withContext null
-        val docId = runCatching { DocumentsContract.getTreeDocumentId(tree) }.getOrNull() ?: return@withContext null
-        // External storage ids look like "primary:Download/FreeTube".
-        docId.substringAfter(':', docId).ifEmpty { DocumentFile.fromTreeUri(context, tree)?.name }
-    }
+    private fun isFreeTube(tree: Uri): Boolean =
+        isFreeTubeFolder(tree.authority, runCatching { DocumentsContract.getTreeDocumentId(tree) }.getOrNull())
 
-    override suspend fun export(source: File, subfolder: String, displayName: String): ExportedFile = withContext(io) {
-        val tree = treeUri() ?: throw FolderAccessLostException("no download folder")
+    override suspend fun export(source: File, playlist: String, displayName: String): ExportedFile = withContext(io) {
+        val tree = treeUri()?.takeIf(::isFreeTube) ?: throw FolderAccessLostException("no access to Download/FreeTube")
         val root = usableRoot(tree) ?: throw FolderAccessLostException("no access to $tree")
         var created: DocumentFile? = null
         try {
-            val dir = root.findFile(subfolder)?.takeIf { it.isDirectory } ?: root.createDirectory(subfolder)
-                ?: throw FolderAccessLostException("cannot create $subfolder")
+            val dir = playlistFolder(tree, root, playlist)
             val extension = displayName.substringAfterLast('.', "")
             // The mime type must match the extension, or the provider appends another extension.
             val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: "application/octet-stream"
@@ -88,6 +109,21 @@ class DownloadFolder @Inject constructor(
         }
     }
 
+    /**
+     * The folder of [playlist], matched ignoring case (FAT/exFAT are case-insensitive), or a new one. Locked, so
+     * two downloads finishing into a new playlist at once don't make "Name" and "Name (1)".
+     */
+    private suspend fun playlistFolder(tree: Uri, root: DocumentFile, playlist: String): DocumentFile = folderLock.withLock {
+        val existing = resolver.documentChildren(tree, DocumentsContract.getTreeDocumentId(tree))
+            .firstOrNull { it.isDirectory && it.name.equals(playlist, ignoreCase = true) }
+        existing?.let { DocumentFile.fromTreeUri(context, DocumentsContract.buildDocumentUriUsingTree(tree, it.documentId)) }
+            ?: root.createDirectory(playlist)
+            ?: throw FolderAccessLostException("cannot create $playlist")
+    }
+
+    /** Held while playlist folders are looked up and created, by exports and by [DownloadLibrary]. */
+    internal val folderLock = Mutex()
+
     /** Whether [uri] (an exported document) still exists. */
     suspend fun exists(uri: Uri): Boolean = withContext(io) {
         runCatching { DocumentFile.fromSingleUri(context, uri)?.exists() == true }.getOrDefault(false)
@@ -104,13 +140,20 @@ class DownloadFolder @Inject constructor(
             resolver.persistedUriPermissions.any { it.isReadPermission && text.startsWith(it.uri.toString()) }
     }
 
-    private fun usableRoot(tree: Uri): DocumentFile? {
+    internal fun usableRoot(tree: Uri): DocumentFile? {
         val granted = resolver.persistedUriPermissions.any { it.uri == tree && it.isReadPermission && it.isWritePermission }
         if (!granted) return null
         return runCatching { DocumentFile.fromTreeUri(context, tree) }.getOrNull()?.takeIf { it.exists() && it.canWrite() }
     }
 
-    private companion object {
-        const val COPY_BUFFER = 256 * 1024
+    companion object {
+        private const val COPY_BUFFER = 256 * 1024
+        const val FREETUBE_FOLDER_NAME = "FreeTube"
+
+        /** Where the picker opens: inside `Download/FreeTube` when it exists, else `Download/`. */
+        fun pickerStart(folderExists: Boolean): Uri = DocumentsContract.buildDocumentUri(
+            EXTERNAL_STORAGE_AUTHORITY,
+            if (folderExists) FREETUBE_FOLDER_ID else "primary:${Environment.DIRECTORY_DOWNLOADS}",
+        )
     }
 }

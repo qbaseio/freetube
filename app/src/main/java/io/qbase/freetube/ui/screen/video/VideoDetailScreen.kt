@@ -47,8 +47,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import io.qbase.freetube.R
 import io.qbase.freetube.ui.download.DownloadSheet
-import io.qbase.freetube.ui.download.FolderExplanationDialog
-import io.qbase.freetube.ui.download.rememberFolderPicker
+import io.qbase.freetube.ui.download.rememberFreeTubeFolderGrant
 import io.qbase.freetube.ui.download.rememberNotificationPermissionRequest
 import io.qbase.freetube.ui.player.VideoPlayer
 import io.qbase.freetube.ui.player.rememberPlayerObservation
@@ -67,12 +66,18 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.core.graphics.toRect
 import io.qbase.freetube.ui.player.PipEffect
+import io.qbase.freetube.ui.player.PlaylistCard
+import io.qbase.freetube.ui.player.PlaylistPanel
+import io.qbase.freetube.ui.player.rememberPlaylistState
 import io.qbase.freetube.ui.player.QueueSheet
 import io.qbase.freetube.ui.player.rememberIsInPip
 import io.qbase.freetube.ui.player.rememberQueueState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import io.qbase.freetube.ui.components.VideoThumbnail
+import io.qbase.freetube.player.MediaItems
+import androidx.compose.ui.zIndex
+import androidx.compose.foundation.shape.CircleShape
 import io.qbase.freetube.ui.components.videoStatsLine
 import io.qbase.freetube.ui.format.compactCount
 import io.qbase.freetube.ui.format.formatDuration
@@ -91,12 +96,55 @@ fun VideoDetailScreen(
     val loaded = state as? VideoDetailUiState.Loaded
     val playingHere = controller?.let { rememberPlayerObservation(it).mediaId } == loaded?.detail?.summary?.id &&
         loaded != null
-    val fullscreen = rememberFullscreen(enabled = playingHere)
+    // By the route's id, not the loaded detail: a page that follows a playlist stays full screen while it loads.
+    val fullscreen = rememberFullscreen(
+        enabled = playingHere || controller?.let { rememberPlayerObservation(it).mediaId } == viewModel.videoId,
+    )
     val sleepTimer by viewModel.sleepTimer.collectAsStateWithLifecycle()
     val (segmentsFor, allSegments) = viewModel.segments.collectAsStateWithLifecycle().value
     // Only this video's segments (the extras may still describe the previous item for a moment).
     val segments = if (playingHere && segmentsFor == loaded?.detail?.summary?.id) allSegments else emptyList()
     val inPip = rememberIsInPip()
+    val autoplay by viewModel.autoplay.collectAsStateWithLifecycle()
+    val chapters = loaded?.detail?.chapters.orEmpty()
+    // Previous / next open the page of the video they skip to, as in YouTube; plain auto-advances don't, unless
+    // the queue is a playlist: then the page follows it, in place (DESIGN.md §7.4).
+    var followQueue by remember { mutableStateOf(false) }
+    val currentId = controller?.let { rememberPlayerObservation(it).mediaId }
+    val playlistState = controller?.let { rememberPlaylistState(it) }
+    val inPlaylist = playingHere && playlistState?.playlist != null
+    var playlistExpanded by rememberSaveable { mutableStateOf(viewModel.showPlaylistInitially) }
+    // The item that played last while connected: the page follows only if it showed that item.
+    var lastCurrentId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(currentId) {
+        if (currentId == null) return@LaunchedEffect // disconnected (screen off): keep the last item
+        val pageId = loaded?.detail?.summary?.id
+        val wasHere = pageId != null && lastCurrentId == pageId
+        lastCurrentId = currentId
+        if (pageId == null || currentId == pageId) return@LaunchedEffect
+        val follow = followQueue
+        followQueue = false
+        when {
+            !MediaItems.isVideoId(currentId) -> Unit
+            playlistState?.playlist != null && (wasHere || follow) -> actions.replaceVideo(currentId, playlistExpanded)
+            follow -> actions.openVideo(currentId)
+        }
+    }
+    val onPrevious = {
+        controller?.let { player ->
+            // seekToPrevious only changes item near the start of this one; otherwise it restarts it.
+            followQueue = player.hasPreviousMediaItem() && player.currentPosition <= player.maxSeekToPreviousPosition
+            player.seekToPrevious()
+        }
+        Unit
+    }
+    val onNext = {
+        controller?.let { player ->
+            followQueue = player.hasNextMediaItem()
+            player.seekToNext()
+        }
+        Unit
+    }
     var playerBounds by remember { mutableStateOf<android.graphics.Rect?>(null) }
     controller?.let { player ->
         val observation = rememberPlayerObservation(player)
@@ -119,48 +167,48 @@ fun VideoDetailScreen(
             modifier = Modifier.fillMaxSize(),
             sleepTimer = sleepTimer,
             onSetSleepTimer = viewModel::setSleepTimer,
+            autoplay = autoplay,
+            onSetAutoplay = viewModel::setAutoplay,
+            onPrevious = onPrevious,
+            onNext = onNext,
             isInPip = inPip,
             segments = segments,
+            chapters = chapters,
         )
         return
     }
 
     // Downloads: sheet, first-download folder flow, confirmation.
     var showSheet by rememberSaveable { mutableStateOf(false) }
-    var explainFolder by rememberSaveable { mutableStateOf(false) }
     var showQueue by rememberSaveable { mutableStateOf(false) }
     if (showQueue) {
         controller?.let { QueueSheet(it, onOpenVideo = actions.openVideo, onDismiss = { showQueue = false }) }
     }
     val snackbar = remember { SnackbarHostState() }
-    val pickFolder = rememberFolderPicker(viewModel::onFolderPicked)
+    val folderGrant = rememberFreeTubeFolderGrant(viewModel::onFolderPicked)
     val askNotifications = rememberNotificationPermissionRequest()
     val queued = stringResource(R.string.download_queued)
     val folderFailed = stringResource(R.string.download_folder_failed)
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
-                VideoDetailEvent.NeedFolder -> explainFolder = true
+                is VideoDetailEvent.NeedFolder -> folderGrant.request(event.folderExists)
+                VideoDetailEvent.WrongFolder -> folderGrant.refused()
                 VideoDetailEvent.DownloadQueued -> snackbar.showSnackbar(queued)
                 VideoDetailEvent.FolderUnusable -> snackbar.showSnackbar(folderFailed)
             }
         }
     }
-    if (explainFolder) {
-        FolderExplanationDialog(
-            onChoose = {
-                explainFolder = false
-                pickFolder()
-            },
-            onDismiss = { explainFolder = false },
-        )
-    }
+    val saveTarget by viewModel.saveTarget.collectAsStateWithLifecycle()
+    LaunchedEffect(showSheet) { if (showSheet) viewModel.onDownloadSheetOpened() }
     if (showSheet && loaded != null) {
         DownloadSheet(
             videoOptions = loaded.videoDownloads,
             audioOptions = loaded.audioDownloads,
             defaultVideo = loaded.defaultVideoDownload,
             defaultAudio = loaded.defaultAudioDownload,
+            saveTo = saveTarget,
+            onSaveTo = viewModel::selectSavePlaylist,
             onVideo = {
                 showSheet = false
                 askNotifications()
@@ -178,7 +226,8 @@ fun VideoDetailScreen(
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
-            TopAppBar(
+            // A loaded page starts with the player, whose chevron goes back.
+            if (loaded == null) TopAppBar(
                 title = {},
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -192,27 +241,61 @@ fun VideoDetailScreen(
             when (val s = state) {
                 VideoDetailUiState.Loading -> FullScreenLoading()
                 is VideoDetailUiState.Error -> FullScreenError(s.error, onRetry = viewModel::load)
-                is VideoDetailUiState.Loaded -> VideoDetailContent(
-                    detail = s.detail,
-                    actions = actions,
-                    subscribed = subscribed,
-                    onToggleSubscription = viewModel::toggleSubscription,
-                    queueSize = controller?.let { rememberQueueState(it).videos.size } ?: 0,
-                    onOpenQueue = { showQueue = true },
-                    onDownload = { showSheet = true },
-                    player = {
+                is VideoDetailUiState.Loaded -> {
+                    val player = @Composable {
                         PlayerArea(
                             state = s,
                             controller = controller.takeIf { playingHere },
                             onPlay = viewModel::play,
                             onEnterFullscreen = fullscreen::enter,
+                            onBack = onBack,
                             sleepTimer = sleepTimer,
                             onSetSleepTimer = viewModel::setSleepTimer,
+                            autoplay = autoplay,
+                            onSetAutoplay = viewModel::setAutoplay,
+                            onPrevious = onPrevious,
+                            onNext = onNext,
                             onBounds = { playerBounds = it },
                             segments = segments,
                         )
-                    },
-                )
+                    }
+                    val queueController = controller
+                    if (inPlaylist && playlistExpanded && queueController != null && playlistState != null) {
+                        // As in YouTube, the open playlist fills the page under the player.
+                        Column(Modifier.fillMaxSize()) {
+                            Box(Modifier.zIndex(1f)) { player() }
+                            PlaylistPanel(
+                                player = queueController,
+                                state = playlistState,
+                                onCollapse = { playlistExpanded = false },
+                                onVideoMenu = actions.openVideoMenu,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    } else {
+                        VideoDetailContent(
+                            detail = s.detail,
+                            actions = actions,
+                            subscribed = subscribed,
+                            onToggleSubscription = viewModel::toggleSubscription,
+                            queueSize = if (inPlaylist) 0 else controller?.let { rememberQueueState(it).videos.size } ?: 0,
+                            onOpenQueue = { showQueue = true },
+                            onDownload = { showSheet = true },
+                            playlistCard = if (inPlaylist && playlistState != null) {
+                                {
+                                    PlaylistCard(
+                                        playlistState,
+                                        onExpand = { playlistExpanded = true },
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                    )
+                                }
+                            } else {
+                                null
+                            },
+                            player = player,
+                        )
+                    }
+                }
             }
         }
     }
@@ -227,11 +310,13 @@ private fun VideoDetailContent(
     queueSize: Int,
     onOpenQueue: () -> Unit,
     onDownload: () -> Unit,
+    playlistCard: (@Composable () -> Unit)?,
     player: @Composable () -> Unit,
 ) {
     val video = detail.summary
     LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
-        item(key = "player") { player() }
+        // Above the next items: the seek bar's thumb straddles the player's bottom edge.
+        item(key = "player") { Box(Modifier.zIndex(1f)) { player() } }
         item(key = "title") {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                 Text(video.title, style = MaterialTheme.typography.titleMedium)
@@ -260,6 +345,7 @@ private fun VideoDetailContent(
                 }
             }
         }
+        if (playlistCard != null) item(key = "playlist") { playlistCard() }
         item(key = "channel") {
             val channelUrl = video.channelUrl
             Row(
@@ -318,8 +404,13 @@ private fun PlayerArea(
     controller: Player?,
     onPlay: () -> Unit,
     onEnterFullscreen: () -> Unit,
+    onBack: () -> Unit,
     sleepTimer: SleepTimer,
     onSetSleepTimer: (Int) -> Unit,
+    autoplay: Boolean,
+    onSetAutoplay: (Boolean) -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
     onBounds: (android.graphics.Rect) -> Unit,
     segments: List<PlannedSegment>,
 ) {
@@ -331,9 +422,15 @@ private fun PlayerArea(
             isFullscreen = false,
             onToggleFullscreen = onEnterFullscreen,
             modifier = modifier,
+            onCollapse = onBack,
             sleepTimer = sleepTimer,
             onSetSleepTimer = onSetSleepTimer,
+            autoplay = autoplay,
+            onSetAutoplay = onSetAutoplay,
+            onPrevious = onPrevious,
+            onNext = onNext,
             segments = segments,
+            chapters = state.detail.chapters,
         )
         return
     }
@@ -352,6 +449,20 @@ private fun PlayerArea(
                 color = Color.White,
                 style = MaterialTheme.typography.labelMedium,
                 modifier = Modifier.background(Color.Black.copy(alpha = 0.6f)).padding(8.dp),
+            )
+        }
+        IconButton(
+            onClick = onBack,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(4.dp)
+                .background(Color.Black.copy(alpha = 0.35f), CircleShape),
+        ) {
+            Icon(
+                painterResource(R.drawable.ic_keyboard_arrow_down),
+                contentDescription = stringResource(R.string.player_collapse),
+                tint = Color.White,
+                modifier = Modifier.size(28.dp),
             )
         }
     }

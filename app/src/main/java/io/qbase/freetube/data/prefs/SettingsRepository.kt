@@ -43,6 +43,8 @@ class SettingsRepository @Inject constructor(
         val downloadWifiOnly = booleanPreferencesKey("download.wifiOnly")
         val embedThumbnail = booleanPreferencesKey("download.embedThumbnail")
         val embedMetadata = booleanPreferencesKey("download.embedMetadata")
+        val downloadLastPlaylist = stringPreferencesKey("download.lastPlaylist")
+        val downloadPlaylistSort = stringPreferencesKey("download.playlistSort")
         val sponsorBlockEnabled = booleanPreferencesKey("sponsorblock.enabled")
         val sponsorBlockActions = stringPreferencesKey("sponsorblock.categoryActions")
         val sponsorBlockServer = stringPreferencesKey("sponsorblock.server")
@@ -66,6 +68,8 @@ class SettingsRepository @Inject constructor(
             downloadWifiOnly = this[Keys.downloadWifiOnly] ?: d.downloadWifiOnly,
             downloadEmbedThumbnail = this[Keys.embedThumbnail] ?: d.downloadEmbedThumbnail,
             downloadEmbedMetadata = this[Keys.embedMetadata] ?: d.downloadEmbedMetadata,
+            downloadLastPlaylist = this[Keys.downloadLastPlaylist] ?: d.downloadLastPlaylist,
+            downloadPlaylistSort = enumOrDefault(this[Keys.downloadPlaylistSort], d.downloadPlaylistSort),
             sponsorBlockEnabled = this[Keys.sponsorBlockEnabled] ?: d.sponsorBlockEnabled,
             sponsorBlockActions = decodeSegmentActions(this[Keys.sponsorBlockActions]),
             sponsorBlockServer = this[Keys.sponsorBlockServer] ?: d.sponsorBlockServer,
@@ -88,6 +92,8 @@ class SettingsRepository @Inject constructor(
         this[Keys.downloadWifiOnly] = s.downloadWifiOnly
         this[Keys.embedThumbnail] = s.downloadEmbedThumbnail
         this[Keys.embedMetadata] = s.downloadEmbedMetadata
+        if (s.downloadLastPlaylist != null) this[Keys.downloadLastPlaylist] = s.downloadLastPlaylist else remove(Keys.downloadLastPlaylist)
+        this[Keys.downloadPlaylistSort] = s.downloadPlaylistSort.name
         this[Keys.sponsorBlockEnabled] = s.sponsorBlockEnabled
         this[Keys.sponsorBlockActions] = encodeSegmentActions(s.sponsorBlockActions)
         this[Keys.sponsorBlockServer] = s.sponsorBlockServer

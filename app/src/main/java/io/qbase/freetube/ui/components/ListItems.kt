@@ -22,6 +22,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.qbase.freetube.R
@@ -38,6 +40,11 @@ data class BrowseActions(
     /** The ⋮ menu of a video: play next, add to queue, save to playlist. */
     val openVideoMenu: (VideoSummary) -> Unit = {},
     val saveToPlaylist: (VideoSummary) -> Unit = {},
+    /**
+     * Opens a video's page in place of the current video page (a playlist moving on, DESIGN.md §7.4), with the
+     * playlist panel shown if [showPlaylist].
+     */
+    val replaceVideo: (videoId: String, showPlaylist: Boolean) -> Unit = { id, _ -> openVideo(id) },
 )
 
 /** Compact row for any [ListItem]. */
@@ -55,35 +62,45 @@ fun ListItemRow(item: ListItem, actions: BrowseActions, modifier: Modifier = Mod
     }
 }
 
-/** Full-width card with a large thumbnail, used on Home. */
+/**
+ * Full-width card in the style of YouTube's feed: an edge-to-edge thumbnail, then the title, the
+ * "channel · views · time" line and the ⋮ button. Used on Home and in the Subscriptions feed.
+ */
 @Composable
 fun VideoCard(video: VideoSummary, onClick: () -> Unit, modifier: Modifier = Modifier, onMenu: (() -> Unit)? = null) {
     Column(
         modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(bottom = 16.dp),
     ) {
         VideoThumbnail(
             url = video.thumbnailUrl,
             durationSec = video.durationSec,
             isLive = video.isLive,
             isShort = video.isShort,
+            shape = RectangleShape,
             modifier = Modifier.fillMaxWidth(),
         )
-        Spacer(Modifier.size(8.dp))
-        Row {
+        Row(Modifier.padding(start = 12.dp, top = 12.dp, end = if (onMenu != null) 0.dp else 12.dp)) {
             Column(Modifier.weight(1f)) {
-                Text(video.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(
+                    video.title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.size(2.dp))
                 Text(
                     listOf(video.channelName, videoStatsLine(video)).filter { it.isNotBlank() }.joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (onMenu != null) MenuButton(onMenu)
+            if (onMenu != null) MenuButton(onMenu, Modifier.padding(horizontal = 4.dp))
         }
     }
 }
@@ -137,8 +154,8 @@ fun VideoRow(
 }
 
 @Composable
-private fun MenuButton(onClick: () -> Unit) {
-    IconButton(onClick = onClick, modifier = Modifier.size(32.dp)) {
+private fun MenuButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    IconButton(onClick = onClick, modifier = modifier.size(32.dp)) {
         Icon(
             painterResource(R.drawable.ic_more_vert),
             contentDescription = stringResource(R.string.video_menu),

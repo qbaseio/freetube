@@ -35,6 +35,7 @@ import io.qbase.freetube.ui.components.ExpandableRichText
 import io.qbase.freetube.ui.components.FullScreenError
 import io.qbase.freetube.ui.components.FullScreenLoading
 import io.qbase.freetube.ui.components.ListItemRow
+import io.qbase.freetube.ui.components.VideoRow
 import io.qbase.freetube.ui.components.VideoThumbnail
 import io.qbase.freetube.ui.components.pagedItems
 import io.qbase.freetube.ui.components.videoCountText
@@ -72,14 +73,26 @@ fun PlaylistScreen(
                             s.playlist,
                             actions,
                             onPlayAll = {
-                                viewModel.playAll(items.itemSnapshotList.items)
-                                items.itemSnapshotList.items.filterIsInstance<ListItem.Video>().firstOrNull()
-                                    ?.let { actions.openVideo(it.video.id) }
+                                val first = items.itemSnapshotList.items.filterIsInstance<ListItem.Video>().firstOrNull()
+                                viewModel.playFrom(items.itemSnapshotList.items, first?.video)
+                                first?.let { actions.openVideo(it.video.id) }
                             },
                         )
                     }
-                    pagedItems(items, key = ListItem::url, emptyText = emptyText) {
-                        ListItemRow(it, actions)
+                    pagedItems(items, key = ListItem::url, emptyText = emptyText) { item ->
+                        if (item is ListItem.Video) {
+                            // As in YouTube, a tapped video plays the playlist from there.
+                            VideoRow(
+                                item.video,
+                                onClick = {
+                                    viewModel.playFrom(items.itemSnapshotList.items, item.video)
+                                    actions.openVideo(item.video.id)
+                                },
+                                onMenu = { actions.openVideoMenu(item.video) },
+                            )
+                        } else {
+                            ListItemRow(item, actions)
+                        }
                     }
                 }
             }

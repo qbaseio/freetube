@@ -47,6 +47,17 @@ class YoutubeExtractorSmokeTest {
     }
 
     @Test
+    fun `every kiosk has videos`() = runTest {
+        for (kiosk in Kiosk.entries) {
+            assertTrue("$kiosk is empty", extractor.kiosk(kiosk, null).items.any { it is ListItem.Video })
+        }
+        for (kiosk in listOf(Kiosk.TRAILERS, Kiosk.PODCASTS)) {
+            val next = extractor.kiosk(kiosk, null).next ?: continue
+            assertTrue("$kiosk has an empty second page", extractor.kiosk(kiosk, next).items.isNotEmpty())
+        }
+    }
+
+    @Test
     fun `search pages and filters`() = runTest {
         val videos = extractor.search("kotlin", SearchFilter.VIDEOS, null)
         assertTrue(videos.items.isNotEmpty())

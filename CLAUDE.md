@@ -8,7 +8,7 @@ FreeTube is an Android app for browsing YouTube without a Google account. It dow
 
 **Read [docs/DESIGN.md](docs/DESIGN.md) before any non-trivial change.** It is the source of truth for architecture, the download pipeline, background-playback requirements and milestones. When a change alters the design, update DESIGN.md in the same change.
 
-Current state: milestones M0 (setup) to M8 (in-app logs) are done; the roadmap in DESIGN.md §12 is complete.
+Current state: milestones M0 (setup) to M10 (fixed download folder) are done; the roadmap in DESIGN.md §12 is complete.
 
 ## Build & run
 
@@ -57,12 +57,23 @@ Kotlin, coroutines/Flow · Jetpack Compose + Material 3 · Navigation Compose ·
 - Download jobs (DESIGN.md §6.4–6.5): one UIDT job per download (`DownloadScheduler`); `DownloadJobService` caps concurrency itself, because UIDT jobs can only be scheduled while the app is visible. `DownloadEngine` holds the logic and is unit-tested with fakes; keep it free of Android framework calls. The part files are the resume record. Running jobs write status with `setStatusIfRunning` so they never overwrite a user's pause or cancel.
 - Blocking OkHttp calls don't notice coroutine cancellation: wrap long transfers so cancellation calls `Call.cancel()` (see `ChunkedHttpDownloader.exchange`), or a pause/stop waits for the read timeout.
 - Offline playback goes through `PlayerConnection.playFile` (`RequestMetadata.mediaUri`); `PlaybackService` only accepts Uris inside the granted download folder. Keep that check: the service is exported.
-- Storage (DESIGN.md §6.7): downloads go into a user-picked folder granted through the Storage Access Framework (`OpenDocumentTree` + `takePersistableUriPermission`), in `Video/` and `Audio/` subfolders. Don't write to MediaStore collections and don't request `MANAGE_EXTERNAL_STORAGE` or legacy storage permissions. ffmpeg writes to the cache first; the finished file is then copied into the folder. Always handle a revoked grant.
+- Storage (DESIGN.md §6.7): downloads go only to `Download/FreeTube/<playlist>/`, granted through the Storage Access Framework (`OpenDocumentTree` + `takePersistableUriPermission`).
+  - `DownloadFolder.grant` refuses any other folder (`isFreeTubeFolder`, pure, tested).
+  - `prepare()` creates `Download/FreeTube` with the file API so the picker opens inside it.
+  - Every screen runs the grant through `rememberFreeTubeFolderGrant`; don't add another folder picker.
+  - Every download needs a playlist: `enqueue`, `export` and `move` take a non-null name, and nothing new is written directly into `Download/FreeTube`. Files already there show as "Unsorted" (DESIGN.md §6.8).
+  - Never release an old folder's grant: downloads in it stay playable under Earlier folder. Don't write to MediaStore collections and don't request `MANAGE_EXTERNAL_STORAGE` or legacy storage permissions. ffmpeg writes to the cache first; the finished file is then copied into the folder. Always handle a revoked grant.
 - The "Keep video" background mode must keep loading video with the screen off. Only "Audio only" mode disables the video track.
 - Queue (DESIGN.md §7.4): `onAddMediaItems` only gives items a placeholder `freetube://video/<id>` URI and must stay synchronous (an already-completed future), or the controller's follow-up commands apply out of order. `ResolvingMediaSource` fetches streams when ExoPlayer prepares the item; this relies on ExoPlayer's lazy preparation (the default), so don't turn `useLazyPreparation` off. Build items with `MediaItems` (metadata extras carry the channel URL and duration, which history needs).
+- Playlist queues (DESIGN.md §7.4): the playlist a queue plays is the player's playlist metadata (`QueueSource`), not UI state. Further pages are appended by `PlaybackService` (`pickPlaylistAppend`, pure, tested). The video page follows the queue with `BrowseActions.replaceVideo` while a playlist plays.
 - Rules that must hold with the screen off live in `PlaybackService`, not in the UI or `PlayerConnection`: history recording, skipping unresolvable queue items, continuing when items are added to an ended queue, auto-play of related videos, the sleep timer (custom session command `SleepTimer.ACTION`, state in the session extras).
 - Playback errors reach controllers as a bundle that keeps only the cause's class name and message: carry typed errors in the message (`PlaybackErrors`), not in exception types.
 - Release builds run R8 over the whole app. Keep rules live in `app/src/main/keepRules/rules.keep` (Rhino and NewPipe's timeago patterns). R8 breakage only shows at runtime: after changing dependencies or keep rules, install a release build and play a video.
+- Download playlists (DESIGN.md §6.8):
+  - The folder tree is the source of truth. `DownloadLibrary` scans it with one `DocumentsContract` child query per folder (`documentChildren`); don't use `DocumentFile.listFiles()`.
+  - `mergeScan` (pure, unit-tested) joins the scan with the `downloads` rows. It follows files moved or renamed outside the app by the `[videoId]` in their names, and removes rows only for files gone from a scanned folder.
+  - Playlist names go through `DownloadFileNames.folderName`. Playlist folders are looked up and created under `DownloadFolder.folderLock`.
+  - Files play through `PlayerConnection.playFiles`. A file without a video id gets a `file:` media id (`MediaItems.fileMediaId`). Anything that treats a media id as a video id (history, SponsorBlock, opening the video page) must check `MediaItems.isVideoId`.
 - Incoming links are parsed by `YoutubeLinks.parseLink` (pure, unit-tested) and opened through `FreeTubeNavHost`'s `openLinkRequest`.
 - Library (DESIGN.md §5.4): subscriptions are keyed by the canonical `/channel/UC…` URL. The feed comes from `YoutubeExtractor.channelUploads` (RSS, Videos-tab fallback) through the `ChannelUploadsSource` seam, so `SubscriptionRepository` is unit-tested with fakes. Video menus, the save dialog and the queue sheet are reached through `BrowseActions` (`openVideoMenu`, `saveToPlaylist`), hosted once in the nav host.
 - SponsorBlock (DESIGN.md §14) skips segments inside `PlaybackService` (`SegmentSkipper`, with `PlayerMessage`s at segment starts), never in the UI, so skipping also works with the screen off. Use the hashed-prefix API so the video id is never sent. Parsing and `planSegments` are pure and unit-tested; the UI only reads segments and the last skip from the session extras (`SegmentExtras`).

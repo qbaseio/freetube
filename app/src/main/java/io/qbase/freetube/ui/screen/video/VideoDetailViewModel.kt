@@ -33,6 +33,12 @@ import io.qbase.freetube.player.SleepTimer
 import io.qbase.freetube.player.VideoCodecFamily
 import kotlinx.coroutines.flow.first
 import io.qbase.freetube.download.storage.DownloadFolder
+import io.qbase.freetube.download.storage.DownloadLibrary
+import io.qbase.freetube.download.storage.alreadyInPlaylist
+import io.qbase.freetube.download.storage.defaultSaveTo
+import io.qbase.freetube.download.storage.saveToChoices
+import io.qbase.freetube.ui.download.SaveTarget
+import kotlinx.coroutines.flow.combine
 import io.qbase.freetube.download.videoDownloadOptions
 import io.qbase.freetube.player.PlayerConnection
 import io.qbase.freetube.player.isPlayable
@@ -62,8 +68,10 @@ sealed interface VideoDetailUiState {
 
 /** One-off events for the screen. */
 sealed interface VideoDetailEvent {
-    /** No usable download folder yet: explain, then open the folder picker. */
-    data object NeedFolder : VideoDetailEvent
+    /** No access to Download/FreeTube yet: run the grant flow. [folderExists]: the app could create it. */
+    data class NeedFolder(val folderExists: Boolean) : VideoDetailEvent
+    /** Another folder than Download/FreeTube was picked. */
+    data object WrongFolder : VideoDetailEvent
     data object DownloadQueued : VideoDetailEvent
     data object FolderUnusable : VideoDetailEvent
 }
@@ -75,12 +83,17 @@ class VideoDetailViewModel @Inject constructor(
     private val playerConnection: PlayerConnection,
     private val downloads: DownloadRepository,
     private val folder: DownloadFolder,
+    private val library: DownloadLibrary,
     private val subscriptions: SubscriptionRepository,
     private val history: HistoryRepository,
     private val settings: SettingsRepository,
 ) : ViewModel() {
 
-    private val videoId = savedStateHandle.toRoute<VideoRoute>().id
+    private val route = savedStateHandle.toRoute<VideoRoute>()
+    val videoId = route.id
+
+    /** Whether the page opens with the playlist panel shown. */
+    val showPlaylistInitially = route.showPlaylist
 
     private val _state = MutableStateFlow<VideoDetailUiState>(VideoDetailUiState.Loading)
     val state: StateFlow<VideoDetailUiState> = _state.asStateFlow()
@@ -91,11 +104,33 @@ class VideoDetailViewModel @Inject constructor(
 
     fun setSleepTimer(minutes: Int) = playerConnection.setSleepTimer(minutes)
 
+    /** The "Autoplay related videos" setting, behind the player's autoplay switch (DESIGN.md §7.4). */
+    val autoplay: StateFlow<Boolean> = settings.settings.map { it.autoplayRelated }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    fun setAutoplay(on: Boolean) {
+        viewModelScope.launch { settings.update { it.copy(autoplayRelated = on) } }
+    }
+
     private val _events = Channel<VideoDetailEvent>(Channel.BUFFERED)
     val events: Flow<VideoDetailEvent> = _events.receiveAsFlow()
 
-    /** A download chosen before the folder was picked. */
-    private var pendingDownload: Pair<DownloadSpec, Long?>? = null
+    /** A download chosen before access to the folder was granted. */
+    private var pendingDownload: PendingDownload? = null
+
+    private data class PendingDownload(val spec: DownloadSpec, val estimatedBytes: Long?, val playlist: String)
+
+    /** The playlist chosen in the download sheet; null until one is chosen, and none means no download (DESIGN.md §6.8). */
+    private val savePlaylist = MutableStateFlow<String?>(null)
+
+    /** The download sheet's **Save to** row. */
+    val saveTarget: StateFlow<SaveTarget> = combine(library.state, downloads.downloads, savePlaylist) { lib, rows, selected ->
+        SaveTarget(
+            playlists = saveToChoices(lib.playlists, rows),
+            selected = selected,
+            alreadyThere = alreadyInPlaylist(lib.playlists, selected, videoId),
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SaveTarget())
 
     /** Opening a video page starts it once; coming back to the page later doesn't take over the player. */
     private var autoplayed = false
@@ -157,33 +192,54 @@ class VideoDetailViewModel @Inject constructor(
         }
     }
 
-    fun download(spec: DownloadSpec, estimatedBytes: Long?) {
+    /** The download sheet opened: rescan the playlists and preselect the one used last. */
+    fun onDownloadSheetOpened() {
         viewModelScope.launch {
+            library.refresh()
+            val choices = saveToChoices(library.state.value.playlists, downloads.downloads.first())
+            savePlaylist.value = defaultSaveTo(settings.settings.first().downloadLastPlaylist, choices)
+        }
+    }
+
+    fun selectSavePlaylist(name: String) {
+        savePlaylist.value = name
+    }
+
+    /** Downloads into the chosen playlist; the sheet offers no option until one is chosen. */
+    fun download(spec: DownloadSpec, estimatedBytes: Long?) {
+        val playlist = savePlaylist.value ?: return
+        viewModelScope.launch {
+            val pending = PendingDownload(spec, estimatedBytes, playlist)
             if (folder.isUsable()) {
-                enqueue(spec, estimatedBytes)
+                enqueue(pending)
             } else {
-                pendingDownload = spec to estimatedBytes
-                _events.send(VideoDetailEvent.NeedFolder)
+                pendingDownload = pending
+                _events.send(VideoDetailEvent.NeedFolder(folder.prepare()))
             }
         }
     }
 
     fun onFolderPicked(tree: Uri) {
         viewModelScope.launch {
-            folder.grant(tree)
+            if (!folder.grant(tree)) {
+                _events.send(VideoDetailEvent.WrongFolder)
+                return@launch
+            }
             if (!folder.isUsable()) {
                 _events.send(VideoDetailEvent.FolderUnusable)
                 return@launch
             }
             downloads.retryFolderFailures()
-            pendingDownload?.let { (spec, bytes) -> enqueue(spec, bytes) }
+            pendingDownload?.let { enqueue(it) }
             pendingDownload = null
         }
     }
 
-    private suspend fun enqueue(spec: DownloadSpec, estimatedBytes: Long?) {
+    private suspend fun enqueue(download: PendingDownload) {
         val loaded = _state.value as? VideoDetailUiState.Loaded ?: return
-        downloads.enqueue(loaded.detail.summary, spec, estimatedBytes)
+        val (spec, estimatedBytes, playlist) = download
+        downloads.enqueue(loaded.detail.summary, spec, estimatedBytes, playlist)
+        settings.update { it.copy(downloadLastPlaylist = playlist) }
         _events.send(VideoDetailEvent.DownloadQueued)
     }
 

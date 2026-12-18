@@ -55,6 +55,7 @@ class SegmentSkipper(
         clear()
         val item = player.currentMediaItem ?: return publish()
         if (!settings.sponsorBlockEnabled) return publish()
+        if (!MediaItems.isVideoId(item.mediaId)) return publish() // a downloaded file without a video id
         val id = item.mediaId
         val index = player.currentMediaItemIndex
         val wanted = settings.sponsorBlockActions.filterValues { it != SegmentAction.OFF }.keys

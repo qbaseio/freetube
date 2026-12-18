@@ -90,8 +90,9 @@ class PlayerConnection @Inject constructor(
 
     /**
      * Plays [video]: continues it if it is the current item and jumps to it if it is queued. Otherwise, with a
-     * queue of several videos, inserts it after the current one and jumps there, so the rest of the queue stays;
-     * with one or none, replaces it. [startPositionMs] resumes where the user stopped. The service resolves streams.
+     * queue of several videos that isn't a playlist, inserts it after the current one and jumps there, so the rest
+     * of the queue stays; with one or none, or when the queue is a playlist (opening another video leaves it, as in
+     * YouTube), replaces it. [startPositionMs] resumes where the user stopped. The service resolves streams.
      */
     fun play(video: VideoSummary, startPositionMs: Long? = null) {
         val controller = _controller.value ?: run {
@@ -103,22 +104,33 @@ class PlayerConnection @Inject constructor(
         when {
             index == controller.currentMediaItemIndex && index >= 0 -> Unit
             index >= 0 -> controller.seekTo(index, start)
-            controller.mediaItemCount > 1 -> {
+            controller.mediaItemCount > 1 && QueueSource.from(controller.playlistMetadata) == null -> {
                 val at = controller.currentMediaItemIndex + 1
                 controller.addMediaItem(at, MediaItems.of(video))
                 controller.seekTo(at, start)
             }
-            startPositionMs != null -> controller.setMediaItem(MediaItems.of(video), startPositionMs)
-            else -> controller.setMediaItem(MediaItems.of(video))
+            else -> {
+                controller.playlistMetadata = MediaMetadata.EMPTY
+                if (startPositionMs != null) {
+                    controller.setMediaItem(MediaItems.of(video), startPositionMs)
+                } else {
+                    controller.setMediaItem(MediaItems.of(video))
+                }
+            }
         }
         controller.prepare()
         controller.play()
     }
 
-    /** Replaces the queue with [videos] and plays from [startIndex] (a playlist's "Play all"). */
-    fun playAll(videos: List<VideoSummary>, startIndex: Int = 0) {
+    /**
+     * Replaces the queue with [videos] and plays from [startIndex] (a playlist's "Play all", or a tap on one of its
+     * videos). [playlist] marks the queue as that playlist: the video page then shows it (DESIGN.md §7.4).
+     */
+    fun playAll(videos: List<VideoSummary>, startIndex: Int = 0, playlist: PlaylistContext? = null) {
         if (videos.isEmpty()) return
         val controller = _controller.value ?: return
+        controller.shuffleModeEnabled = false // a downloaded playlist may have turned it on
+        controller.playlistMetadata = QueueSource.metadata(playlist)
         controller.setMediaItems(videos.map(MediaItems::of), startIndex.coerceIn(videos.indices), C.TIME_UNSET)
         controller.prepare()
         controller.play()
@@ -154,21 +166,20 @@ class PlayerConnection @Inject constructor(
      * Plays a downloaded file. The media id stays the video id, so the video page and mini player treat it
      * as that video; the service plays [fileUri] instead of resolving streams.
      */
-    fun playFile(videoId: String, title: String, channel: String, thumbnailUrl: String?, fileUri: Uri) {
+    fun playFile(videoId: String, title: String, channel: String, thumbnailUrl: String?, fileUri: Uri) =
+        playFiles(listOf(LocalFile(videoId, title, channel, thumbnailUrl, null, fileUri)))
+
+    /**
+     * Replaces the queue with downloaded files and plays from [startIndex] (a download playlist's Play all,
+     * DESIGN.md §6.8). With [shuffle], the player's shuffle mode is on and playback starts at a random file.
+     */
+    fun playFiles(files: List<LocalFile>, startIndex: Int = 0, shuffle: Boolean = false) {
+        if (files.isEmpty()) return
         val controller = _controller.value ?: return
-        controller.setMediaItem(
-            MediaItem.Builder()
-                .setMediaId(videoId)
-                .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(fileUri).build())
-                .setMediaMetadata(
-                    MediaMetadata.Builder()
-                        .setTitle(title)
-                        .setArtist(channel)
-                        .setArtworkUri(thumbnailUrl?.toUri())
-                        .build(),
-                )
-                .build(),
-        )
+        val start = if (shuffle) files.indices.random() else startIndex.coerceIn(files.indices)
+        controller.shuffleModeEnabled = shuffle
+        controller.playlistMetadata = MediaMetadata.EMPTY
+        controller.setMediaItems(files.map(LocalFile::toMediaItem), start, C.TIME_UNSET)
         controller.prepare()
         controller.play()
     }
@@ -190,4 +201,30 @@ class PlayerConnection @Inject constructor(
             clearMediaItems()
         }
     }
+}
+
+/**
+ * A downloaded file to play. [mediaId] is the video id when the file has one (history and SponsorBlock then work
+ * as for the video), otherwise [MediaItems.fileMediaId].
+ */
+data class LocalFile(
+    val mediaId: String,
+    val title: String,
+    val artist: String?,
+    val artworkUri: String?,
+    val durationMs: Long?,
+    val uri: Uri,
+) {
+    fun toMediaItem(): MediaItem = MediaItem.Builder()
+        .setMediaId(mediaId)
+        .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(uri).build())
+        .setMediaMetadata(
+            MediaMetadata.Builder()
+                .setTitle(title)
+                .setArtist(artist)
+                .setArtworkUri(artworkUri?.toUri())
+                .setDurationMs(durationMs)
+                .build(),
+        )
+        .build()
 }

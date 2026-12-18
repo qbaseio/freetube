@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FreeTube's mark for the Home header: the launcher icon's green-to-blue circle with its white play triangle
+     (ic_launcher_background / ic_launcher_foreground, scaled from the 18..90 window of 108 to 0..24). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="72"
+    android:viewportHeight="72">
+    <path android:pathData="M36,0a36,36 0,1 1,0 72a36,36 0,1 1,0 -72z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="36"
+                android:startY="0"
+                android:endX="36"
+                android:endY="72"
+                android:startColor="#FF67C186"
+                android:endColor="#FF019EFA" />
+        </aapt:attr>
+    </path>
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2.812"
+        android:strokeLineJoin="round"
+        android:pathData="M27,19.06 L49.8,35.93 L27,52.8 Z" />
+</vector>
