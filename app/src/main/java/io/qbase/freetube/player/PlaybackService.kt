@@ -9,6 +9,7 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
@@ -30,10 +31,13 @@ import io.qbase.freetube.MainActivity
 import io.qbase.freetube.core.logging.appLog
 import io.qbase.freetube.core.logging.redactStreamUrls
 import io.qbase.freetube.core.model.Outcome
+import io.qbase.freetube.core.model.PageCursor
+import io.qbase.freetube.core.model.VideoSummary
 import io.qbase.freetube.data.prefs.BackgroundMode
 import io.qbase.freetube.data.prefs.Settings
 import io.qbase.freetube.data.prefs.SettingsRepository
 import io.qbase.freetube.data.extractor.YoutubeLinks
+import io.qbase.freetube.data.repository.BrowseRepository
 import io.qbase.freetube.data.repository.HistoryRepository
 import io.qbase.freetube.data.repository.VideoRepository
 import io.qbase.freetube.data.sponsorblock.SponsorBlockRepository
@@ -61,6 +65,7 @@ class PlaybackService : MediaSessionService() {
     @Inject lateinit var history: HistoryRepository
     @Inject lateinit var videos: VideoRepository
     @Inject lateinit var sponsorBlock: SponsorBlockRepository
+    @Inject lateinit var browse: BrowseRepository
 
     private val scope = MainScope()
     private var session: MediaSession? = null
@@ -76,6 +81,12 @@ class PlaybackService : MediaSessionService() {
     private var sleepTimer: SleepTimer = SleepTimer.Off
     private var sleepJob: Job? = null
     private var autoplayJob: Job? = null
+    private var continuationJob: Job? = null
+
+    /** How far the service has paged the queue's YouTube playlist; reset when the playlist changes. */
+    private var playlistPages: PlaylistPages? = null
+
+    private class PlaylistPages(val url: String, var next: PageCursor?)
     private lateinit var skipper: SegmentSkipper
     private var eventLogger: EventLogger? = null
 
@@ -219,6 +230,12 @@ class PlaybackService : MediaSessionService() {
                 // It played to the end: save it as watched, so it starts over next time.
                 MediaItems.toVideo(previous).durationSec?.let { saveHistory(previous, it * 1000) }
             }
+            continuePlaylist()
+        }
+
+        override fun onPlaylistMetadataChanged(mediaMetadata: MediaMetadata) {
+            playlistPages = null
+            continuationJob?.cancel()
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -242,10 +259,14 @@ class PlaybackService : MediaSessionService() {
          * here rather than in the controller: the controller's follow-up seek isn't applied in order with the add.
          */
         override fun onTimelineChanged(timeline: Timeline, reason: Int) {
-            if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED &&
-                player.playbackState == Player.STATE_ENDED &&
-                player.hasNextMediaItem()
-            ) {
+            if (reason != Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) return
+            // A cleared queue is no longer a playlist ("Clear queue", the mini player's close button).
+            if (timeline.isEmpty) {
+                if (player.playlistMetadata != MediaMetadata.EMPTY) player.playlistMetadata = MediaMetadata.EMPTY
+                return
+            }
+            continuePlaylist()
+            if (player.playbackState == Player.STATE_ENDED && player.hasNextMediaItem()) {
                 player.seekToNextMediaItem()
                 player.play()
             }
@@ -332,6 +353,46 @@ class PlaybackService : MediaSessionService() {
             if (player.playbackState == Player.STATE_ENDED && player.currentMediaItem?.mediaId == current.mediaId) {
                 player.addMediaItem(playableItem(MediaItems.of(next)))
             }
+        }
+    }
+
+    /**
+     * The queue is a YouTube playlist and close to its end: append the playlist's next videos (DESIGN.md §7.4).
+     * The UI queues only the pages it loaded; this runs here so long playlists also go on with the screen off.
+     */
+    private fun continuePlaylist() {
+        val url = QueueSource.from(player.playlistMetadata)?.url ?: return
+        if (continuationJob?.isActive == true) return
+        if (!needsPlaylistContinuation(player.currentMediaItemIndex, player.mediaItemCount)) return
+        val known = playlistPages?.takeIf { it.url == url }
+        if (known != null && known.next == null) return // paged to the end
+        continuationJob = scope.launch {
+            val pages = known ?: when (val first = browse.playlist(url)) {
+                is Outcome.Success -> PlaylistPages(url, first.value.firstPage.next).also { playlistPages = it }
+                is Outcome.Failure -> {
+                    appLog.warning("Can't continue the playlist: ${first.error}")
+                    return@launch
+                }
+            }
+            val queued = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }.toSet()
+            var append = emptyList<VideoSummary>()
+            // Pages the UI had loaded are queued already: skip ahead to the first page with new videos.
+            while (append.isEmpty()) {
+                val cursor = pages.next ?: break
+                val page = when (val result = browse.playlistPage(url, cursor)) {
+                    is Outcome.Success -> result.value
+                    is Outcome.Failure -> {
+                        appLog.warning("Can't continue the playlist: ${result.error}")
+                        return@launch
+                    }
+                }
+                pages.next = page.next
+                append = pickPlaylistAppend(page.items, queued)
+            }
+            // The user may have started something else meanwhile.
+            if (append.isEmpty() || QueueSource.from(player.playlistMetadata)?.url != url) return@launch
+            appLog.info("Playlist continues: queued ${append.size} more videos")
+            player.addMediaItems(append.map { playableItem(MediaItems.of(it)) })
         }
     }
 

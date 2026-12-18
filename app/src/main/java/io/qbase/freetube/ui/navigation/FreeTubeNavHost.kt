@@ -92,7 +92,8 @@ import kotlinx.serialization.Serializable
 @Serializable data class DownloadPlaylistRoute(val name: String? = null)
 
 // Browse destinations, available inside every browsing tab.
-@Serializable data class VideoRoute(val id: String)
+/** [showPlaylist]: open with the playlist panel shown (a page that follows the playlist from an open panel). */
+@Serializable data class VideoRoute(val id: String, val showPlaylist: Boolean = false)
 @Serializable data class ChannelRoute(val url: String)
 @Serializable data class PlaylistRoute(val url: String)
 
@@ -219,6 +220,11 @@ fun FreeTubeNavHost(
             openPlaylist = { navController.navigate(PlaylistRoute(it)) },
             openVideoMenu = { menuVideo = it },
             saveToPlaylist = { saveVideo = it },
+            replaceVideo = { id, showPlaylist ->
+                navController.navigate(VideoRoute(id, showPlaylist)) {
+                    popUpTo<VideoRoute> { inclusive = true }
+                }
+            },
         )
     }
     menuVideo?.let { video ->

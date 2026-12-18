@@ -30,6 +30,10 @@ class BrowseRepository @Inject constructor(
 
     suspend fun playlist(url: String): Outcome<PlaylistDetail> = outcomeOf { extractor.playlist(url) }
 
+    /** One further page of a playlist, for the player's queue (DESIGN.md §7.4). */
+    suspend fun playlistPage(url: String, cursor: PageCursor): Outcome<ItemPage<ListItem>> =
+        outcomeOf { extractor.playlistPage(url, cursor) }
+
     /** Videos of a playlist loaded with [playlist]; its first page is reused instead of fetched again. */
     fun playlistItems(playlist: PlaylistDetail): Flow<PagingData<ListItem>> = pager { cursor ->
         if (cursor == null) playlist.firstPage else extractor.playlistPage(playlist.url, cursor)

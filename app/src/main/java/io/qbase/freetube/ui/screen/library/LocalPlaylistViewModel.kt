@@ -8,6 +8,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import io.qbase.freetube.core.model.VideoSummary
 import io.qbase.freetube.data.repository.LocalPlaylistRepository
 import io.qbase.freetube.player.PlayerConnection
+import io.qbase.freetube.player.PlaylistContext
 import io.qbase.freetube.ui.navigation.LocalPlaylistRoute
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -38,7 +39,9 @@ class LocalPlaylistViewModel @Inject constructor(
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LocalPlaylistUiState.Loading)
 
     fun playAll(startIndex: Int = 0) {
-        (state.value as? LocalPlaylistUiState.Loaded)?.let { playerConnection.playAll(it.videos, startIndex) }
+        (state.value as? LocalPlaylistUiState.Loaded)?.let {
+            playerConnection.playAll(it.videos, startIndex, PlaylistContext(it.name))
+        }
     }
 
     fun rename(name: String) {

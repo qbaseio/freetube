@@ -38,6 +38,11 @@ data class BrowseActions(
     /** The ⋮ menu of a video: play next, add to queue, save to playlist. */
     val openVideoMenu: (VideoSummary) -> Unit = {},
     val saveToPlaylist: (VideoSummary) -> Unit = {},
+    /**
+     * Opens a video's page in place of the current video page (a playlist moving on, DESIGN.md §7.4), with the
+     * playlist panel shown if [showPlaylist].
+     */
+    val replaceVideo: (videoId: String, showPlaylist: Boolean) -> Unit = { id, _ -> openVideo(id) },
 )
 
 /** Compact row for any [ListItem]. */

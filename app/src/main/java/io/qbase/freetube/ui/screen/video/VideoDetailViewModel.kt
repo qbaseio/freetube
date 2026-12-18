@@ -89,7 +89,11 @@ class VideoDetailViewModel @Inject constructor(
     private val settings: SettingsRepository,
 ) : ViewModel() {
 
-    private val videoId = savedStateHandle.toRoute<VideoRoute>().id
+    private val route = savedStateHandle.toRoute<VideoRoute>()
+    val videoId = route.id
+
+    /** Whether the page opens with the playlist panel shown. */
+    val showPlaylistInitially = route.showPlaylist
 
     private val _state = MutableStateFlow<VideoDetailUiState>(VideoDetailUiState.Loading)
     val state: StateFlow<VideoDetailUiState> = _state.asStateFlow()
