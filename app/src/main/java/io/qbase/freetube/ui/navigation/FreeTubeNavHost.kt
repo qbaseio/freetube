@@ -6,9 +6,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Text
@@ -35,6 +38,8 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.navigation.NavController
@@ -59,6 +64,7 @@ import io.qbase.freetube.R
 import io.qbase.freetube.ui.components.BrowseActions
 import io.qbase.freetube.ui.screen.channel.ChannelScreen
 import io.qbase.freetube.ui.screen.debug.ExtractorDebugScreen
+import io.qbase.freetube.ui.screen.feed.FeedScreen
 import io.qbase.freetube.ui.screen.home.HomeScreen
 import io.qbase.freetube.ui.screen.downloads.DownloadPlaylistScreen
 import io.qbase.freetube.ui.screen.downloads.DownloadsScreen
@@ -76,14 +82,14 @@ import kotlinx.serialization.Serializable
 
 // Tab graphs: each bottom-navigation tab is a nested graph with its own back stack.
 @Serializable data object HomeGraph
-@Serializable data object SearchGraph
+@Serializable data object SubscriptionsGraph
 @Serializable data object DownloadsGraph
 @Serializable data object LibraryGraph
 @Serializable data object LogsGraph
 
 // Tab start destinations.
 @Serializable data object HomeRoute
-@Serializable data object SearchRoute
+@Serializable data object FeedRoute
 @Serializable data object DownloadsRoute
 @Serializable data object LibraryRoute
 @Serializable data object LogsRoute
@@ -92,6 +98,7 @@ import kotlinx.serialization.Serializable
 @Serializable data class DownloadPlaylistRoute(val name: String? = null)
 
 // Browse destinations, available inside every browsing tab.
+@Serializable data object SearchRoute
 /** [showPlaylist]: open with the playlist panel shown (a page that follows the playlist from an open panel). */
 @Serializable data class VideoRoute(val id: String, val showPlaylist: Boolean = false)
 @Serializable data class ChannelRoute(val url: String)
@@ -113,11 +120,13 @@ private enum class Tab(
     val start: Any,
     @param:StringRes val label: Int,
     @param:DrawableRes val icon: Int,
+    /** Drawn while the tab is selected: filled, as YouTube's bar does, where a filled variant exists. */
+    @param:DrawableRes val selectedIcon: Int = icon,
 ) {
-    HOME(HomeGraph, HomeRoute, R.string.nav_home, R.drawable.ic_home),
-    SEARCH(SearchGraph, SearchRoute, R.string.nav_search, R.drawable.ic_search),
+    HOME(HomeGraph, HomeRoute, R.string.nav_home, R.drawable.ic_home_outlined, R.drawable.ic_home),
+    SUBSCRIPTIONS(SubscriptionsGraph, FeedRoute, R.string.nav_subscriptions, R.drawable.ic_subscriptions, R.drawable.ic_subscriptions_filled),
     DOWNLOADS(DownloadsGraph, DownloadsRoute, R.string.nav_downloads, R.drawable.ic_download),
-    LIBRARY(LibraryGraph, LibraryRoute, R.string.nav_library, R.drawable.ic_video_library),
+    LIBRARY(LibraryGraph, LibraryRoute, R.string.nav_you, R.drawable.ic_account_circle, R.drawable.ic_account_circle_filled),
 
     /** Only while in-app logging is on (DESIGN.md §15.3). */
     LOGGING(LogsGraph, LogsRoute, R.string.nav_logging, R.drawable.ic_bug_report),
@@ -270,14 +279,26 @@ fun FreeTubeNavHost(
                         onClose = playerConnection::stop,
                     )
                 }
-                NavigationBar {
+                // YouTube-style bar: a hairline on top, no selection pill, a filled icon for the selected tab.
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
+                    val itemColors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = MaterialTheme.colorScheme.onSurface,
+                        selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                        unselectedIconColor = MaterialTheme.colorScheme.onSurface,
+                        unselectedTextColor = MaterialTheme.colorScheme.onSurface,
+                        indicatorColor = Color.Transparent,
+                    )
                     Tab.entries.filter { it != Tab.LOGGING || showLoggingTab == true }.forEach { tab ->
                         val selected = currentDestination?.hierarchy?.any { it.hasRoute(tab.graph::class) } == true
                         NavigationBarItem(
                             selected = selected,
                             onClick = { navController.selectTab(tab, alreadySelected = selected) },
-                            icon = { Icon(painterResource(tab.icon), contentDescription = null) },
-                            label = { Text(stringResource(tab.label)) },
+                            icon = {
+                                Icon(painterResource(if (selected) tab.selectedIcon else tab.icon), contentDescription = null)
+                            },
+                            label = { Text(stringResource(tab.label), style = MaterialTheme.typography.labelSmall) },
+                            colors = itemColors,
                         )
                     }
                 }
@@ -294,6 +315,7 @@ fun FreeTubeNavHost(
                     composable<HomeRoute> {
                         HomeScreen(
                             actions,
+                            onOpenSearch = { navController.navigate(SearchRoute) },
                             onOpenSettings = { navController.navigate(SettingsRoute) },
                             onOpenExtractorDebug = { navController.navigate(ExtractorDebugRoute) },
                         )
@@ -302,8 +324,17 @@ fun FreeTubeNavHost(
                     composable<ExtractorDebugRoute> { ExtractorDebugScreen(onBack = navController::popBackStack) }
                     browseDestinations(navController, actions)
                 }
-                navigation<SearchGraph>(startDestination = SearchRoute) {
-                    composable<SearchRoute> { SearchScreen(actions) }
+                navigation<SubscriptionsGraph>(startDestination = FeedRoute) {
+                    composable<FeedRoute> {
+                        FeedScreen(
+                            actions,
+                            onOpenSearch = { navController.navigate(SearchRoute) },
+                            onOpenSettings = { navController.navigate(SettingsRoute) },
+                            onOpenAllSubscriptions = { navController.navigate(SubscriptionsRoute) },
+                        )
+                    }
+                    settingsDestinations(navController)
+                    composable<SubscriptionsRoute> { SubscriptionsScreen(actions, onBack = navController::popBackStack) }
                     browseDestinations(navController, actions)
                 }
                 navigation<DownloadsGraph>(startDestination = DownloadsRoute) {
@@ -350,10 +381,11 @@ private fun MiniPlayerSlot(
 }
 
 /**
- * Video, channel and playlist pages. They are registered in each tab's graph so that opening them
+ * Search and the video, channel and playlist pages. They are registered in each tab's graph so that opening them
  * stays inside the current tab's back stack.
  */
 private fun NavGraphBuilder.browseDestinations(navController: NavController, actions: BrowseActions) {
+    composable<SearchRoute> { SearchScreen(actions, onBack = navController::popBackStack) }
     composable<VideoRoute> { VideoDetailScreen(actions, onBack = navController::popBackStack) }
     composable<ChannelRoute> { ChannelScreen(actions, onBack = navController::popBackStack) }
     composable<PlaylistRoute> { PlaylistScreen(actions, onBack = navController::popBackStack) }

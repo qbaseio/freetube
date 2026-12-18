@@ -56,6 +56,8 @@ import io.qbase.freetube.ui.components.pagedItems
 @Composable
 fun SearchScreen(
     actions: BrowseActions,
+    /** Shows a back arrow before the field (Search is opened from Home and Subscriptions). */
+    onBack: (() -> Unit)? = null,
     viewModel: SearchViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -79,6 +81,7 @@ fun SearchScreen(
                 requestFocus = state.submitted == null,
                 onQueryChange = viewModel::onQueryChange,
                 onFocus = viewModel::onEditStart,
+                onBack = onBack,
                 onSubmit = {
                     leaveField()
                     viewModel.submit()
@@ -123,37 +126,46 @@ private fun SearchField(
     onQueryChange: (String) -> Unit,
     onFocus: () -> Unit,
     onSubmit: () -> Unit,
+    onBack: (() -> Unit)?,
 ) {
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (requestFocus) focusRequester.requestFocus() }
 
-    TextField(
-        value = query,
-        onValueChange = onQueryChange,
-        placeholder = { Text(stringResource(R.string.search_hint)) },
-        leadingIcon = { Icon(painterResource(R.drawable.ic_search), contentDescription = null) },
-        trailingIcon = {
-            if (query.isNotEmpty()) {
-                IconButton(onClick = { onQueryChange("") }) {
-                    Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.action_clear))
-                }
+    Row(
+        Modifier.statusBarsPadding().padding(start = if (onBack != null) 4.dp else 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (onBack != null) {
+            IconButton(onClick = onBack) {
+                Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = stringResource(R.string.action_back))
             }
-        },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
-        colors = TextFieldDefaults.colors(
-            focusedIndicatorColor = Color.Transparent,
-            unfocusedIndicatorColor = Color.Transparent,
-        ),
-        shape = MaterialTheme.shapes.extraLarge,
-        modifier = Modifier
-            .statusBarsPadding()
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp)
-            .focusRequester(focusRequester)
-            .onFocusChanged { if (it.isFocused) onFocus() },
-    )
+        }
+        TextField(
+            value = query,
+            onValueChange = onQueryChange,
+            placeholder = { Text(stringResource(R.string.search_hint)) },
+            leadingIcon = { Icon(painterResource(R.drawable.ic_search), contentDescription = null) },
+            trailingIcon = {
+                if (query.isNotEmpty()) {
+                    IconButton(onClick = { onQueryChange("") }) {
+                        Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.action_clear))
+                    }
+                }
+            },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
+            colors = TextFieldDefaults.colors(
+                focusedIndicatorColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent,
+            ),
+            shape = MaterialTheme.shapes.extraLarge,
+            modifier = Modifier
+                .weight(1f)
+                .focusRequester(focusRequester)
+                .onFocusChanged { if (it.isFocused) onFocus() },
+        )
+    }
 }
 
 @Composable

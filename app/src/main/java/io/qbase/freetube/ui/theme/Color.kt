@@ -2,10 +2,22 @@ package io.qbase.freetube.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-val Purple80 = Color(0xFFD0BCFF)
-val PurpleGrey80 = Color(0xFFCCC2DC)
-val Pink80 = Color(0xFFEFB8C8)
+// A neutral palette in the style of YouTube's app: white or near-black surfaces, grey fills,
+// and black-or-white selection instead of a tinted accent.
 
-val Purple40 = Color(0xFF6650a4)
-val PurpleGrey40 = Color(0xFF625b71)
-val Pink40 = Color(0xFF7D5260)
+val Ink = Color(0xFF0F0F0F)
+val InkSecondary = Color(0xFF606060)
+val Paper = Color(0xFFFFFFFF)
+val PaperFill = Color(0xFFF2F2F2)
+val PaperFillHigh = Color(0xFFE5E5E5)
+val PaperOutline = Color(0xFFE5E5E5)
+
+val Night = Color(0xFF0F0F0F)
+val NightText = Color(0xFFF1F1F1)
+val NightTextSecondary = Color(0xFFAAAAAA)
+val NightFill = Color(0xFF272727)
+val NightFillHigh = Color(0xFF3F3F3F)
+val NightOutline = Color(0xFF3F3F3F)
+
+val ErrorRed = Color(0xFFCC0000)
+val ErrorRedDark = Color(0xFFFF6E6E)

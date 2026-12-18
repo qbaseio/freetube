@@ -13,6 +13,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -20,7 +22,7 @@ import coil3.compose.AsyncImage
 import io.qbase.freetube.R
 import io.qbase.freetube.ui.format.formatDuration
 
-/** 16:9 video thumbnail with a duration, LIVE or SHORT badge in the corner. */
+/** 16:9 video thumbnail with a duration, LIVE or SHORT badge in the corner; [shape] is [RectangleShape] for full-bleed cards. */
 @Composable
 fun VideoThumbnail(
     url: String?,
@@ -29,11 +31,12 @@ fun VideoThumbnail(
     isLive: Boolean = false,
     isShort: Boolean = false,
     badgeOverride: String? = null,
+    shape: Shape = RoundedCornerShape(8.dp),
 ) {
     Box(
         modifier
             .aspectRatio(16f / 9f)
-            .clip(RoundedCornerShape(8.dp))
+            .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceVariant),
     ) {
         AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
