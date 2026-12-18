@@ -199,6 +199,17 @@ class DownloadPlaylistsTest {
     }
 
     @Test
+    fun `only documents under a granted tree count as granted`() {
+        val tree = "content://com.android.externalstorage.documents/tree/primary%3ADownload%2FFreeTube"
+        assertTrue(isUnderGrantedTree(tree, tree))
+        assertTrue(isUnderGrantedTree("$tree/document/primary%3ADownload%2FFreeTube%2FBook%2Fa.m4a", tree))
+        assertTrue(isUnderGrantedTree("$tree/document/x", "$tree/"))
+        assertFalse(isUnderGrantedTree("${tree}Evil/document/primary%3ADownload%2FFreeTubeEvil%2Fa.m4a", tree))
+        assertFalse(isUnderGrantedTree("content://com.android.externalstorage.documents/tree/primary%3ADownload", tree))
+        assertFalse(isUnderGrantedTree("file:///data/user/0/io.qbase.freetube/databases/freetube.db", tree))
+    }
+
+    @Test
     fun `every download exports into a playlist, old rows by their kind`() {
         assertEquals("Book", exportPlaylist(row(1, "AAAAAAAAAAA", null, status = DownloadStatus.QUEUED, playlist = "Book")))
         assertEquals("Audio", exportPlaylist(row(2, "AAAAAAAAAAA", null, status = DownloadStatus.QUEUED)))

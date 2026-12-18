@@ -367,7 +367,7 @@ Why SAF and not "All files access" (`MANAGE_EXTERNAL_STORAGE`): the folder picke
 
 Why a fixed folder: every download is in one predictable place that the user, a file manager and other media players can find, organised by playlist. The cost is that downloads can't go to an SD card.
 
-Offline playback: the Downloads screen passes the stored document Uri to `PlaybackService` through `MediaItem.RequestMetadata.mediaUri`. The service plays it with a local data source, and only accepts a Uri that lies inside a granted download folder, because the service is exported and must not open arbitrary content Uris for other apps. It plays in the background like any other item.
+Offline playback: the Downloads screen passes the stored document Uri to `PlaybackService` through `MediaItem.RequestMetadata.mediaUri`. The service plays it with a local data source, and only accepts a Uri that lies inside a granted download folder, because the service is exported and must not open arbitrary content Uris for other apps. "Inside" means the granted tree Uri itself or a document under it (`isUnderGrantedTree`, pure, tested), not a bare string prefix. The check also covers a Uri a controller puts in the item's `localConfiguration`, which survives IPC: `playableItem` rebuilds every incoming item from its id, metadata and a Uri it checked, so a controller can't set a Uri, MIME type or DRM license URL of its own. Only the queue's own `freetube://video/<id>` placeholder passes, and its id is validated. It plays in the background like any other item.
 
 ### 6.8 Download playlists (M9)
 
