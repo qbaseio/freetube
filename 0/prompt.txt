@@ -1,0 +1,5 @@
+Changing the video controller and player UI/UX as Image 1 to look like the officical YouTube app provided with Image 2. However, the stop timer is good is keep intact.
+
+---
+
+create a feature branch from dev and commit changes to it
