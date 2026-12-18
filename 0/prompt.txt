@@ -1,0 +1,17 @@
+How do you categorize a videos in sections in the attached screenshot?
+
+---
+
+check for the reason Music kiosk is empty as in the attached screenshot
+
+---
+
+Replace them with something that works
+
+---
+
+fix the Podcasts kiosk too
+
+---
+
+create feature branch from dev then commit to it. I need to test it myself.
