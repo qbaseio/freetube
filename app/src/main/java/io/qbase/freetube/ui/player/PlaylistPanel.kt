@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -175,6 +176,13 @@ fun PlaylistPanel(
             }
         }
         Row(Modifier.padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            // The theme's primary is the text color (black or white), so "on" needs more than a tint: a grey
+            // circle behind a full-color icon; "off" is a grey icon.
+            val toggleColors = IconButtonDefaults.iconToggleButtonColors(
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                checkedContentColor = MaterialTheme.colorScheme.onSurface,
+                checkedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+            )
             val (repeatIcon, repeatLabel) = when (state.repeatMode) {
                 Player.REPEAT_MODE_ALL -> R.drawable.ic_repeat to R.string.playlist_repeat_all
                 Player.REPEAT_MODE_ONE -> R.drawable.ic_repeat_one to R.string.playlist_repeat_one
@@ -189,10 +197,11 @@ fun PlaylistPanel(
                         else -> Player.REPEAT_MODE_OFF
                     }
                 },
+                colors = toggleColors,
             ) {
                 Icon(painterResource(repeatIcon), contentDescription = stringResource(repeatLabel))
             }
-            IconToggleButton(checked = state.shuffle, onCheckedChange = { player.shuffleModeEnabled = it }) {
+            IconToggleButton(checked = state.shuffle, onCheckedChange = { player.shuffleModeEnabled = it }, colors = toggleColors) {
                 Icon(painterResource(R.drawable.ic_shuffle), contentDescription = stringResource(R.string.playlist_shuffle))
             }
         }
