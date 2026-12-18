@@ -1,0 +1,9 @@
+perform git rebase this git branch to origin/dev. Resolve for conflicts and rerun the tests. If tests are pass then push it to remote
+
+---
+
+let's recheck the screen on the emulator with code after rebasing
+
+---
+
+commit the fix and push it
