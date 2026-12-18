@@ -137,7 +137,7 @@ class DownloadFolder @Inject constructor(
     fun isInGrantedFolder(uri: Uri): Boolean {
         val text = uri.toString()
         return uri.scheme == ContentResolver.SCHEME_CONTENT &&
-            resolver.persistedUriPermissions.any { it.isReadPermission && text.startsWith(it.uri.toString()) }
+            resolver.persistedUriPermissions.any { it.isReadPermission && isUnderGrantedTree(text, it.uri.toString()) }
     }
 
     internal fun usableRoot(tree: Uri): DocumentFile? {

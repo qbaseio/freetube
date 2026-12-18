@@ -398,14 +398,25 @@ class PlaybackService : MediaSessionService() {
 
     /** A controller's item made playable: a granted downloaded file, or a placeholder for [ResolvingMediaSource]. */
     private fun playableItem(item: MediaItem): MediaItem {
-        if (item.localConfiguration != null) return item
-        // A downloaded file: play it only if it lies in a folder the user granted (controllers are untrusted).
-        item.requestMetadata.mediaUri?.let { uri ->
+        // Controllers are untrusted, and a controller's localConfiguration (URI, MIME type, DRM license URL, ...)
+        // survives IPC: never play it as sent. Rebuild the item from its id, metadata and a URI checked here.
+        val uri = item.requestMetadata.mediaUri
+            // An item taken from the session's own queue carries its placeholder; any other URI is a file.
+            ?: item.localConfiguration?.uri?.takeUnless { it.scheme == MediaItems.SCHEME }
+        val playUri = if (uri != null) {
+            // A downloaded file: play it only if it lies in a folder the user granted.
             if (!downloadFolder.isInGrantedFolder(uri)) throw SecurityException("not a downloaded file: $uri")
-            return item.buildUpon().setUri(uri).build()
+            uri
+        } else {
+            require(YoutubeLinks.parseVideoId(item.mediaId) == item.mediaId) { "not a video id: ${item.mediaId}" }
+            MediaItems.videoUri(item.mediaId)
         }
-        require(YoutubeLinks.parseVideoId(item.mediaId) == item.mediaId) { "not a video id: ${item.mediaId}" }
-        return item.buildUpon().setUri(MediaItems.videoUri(item.mediaId)).build()
+        return MediaItem.Builder()
+            .setMediaId(item.mediaId)
+            .setMediaMetadata(item.mediaMetadata)
+            .setRequestMetadata(item.requestMetadata)
+            .setUri(playUri)
+            .build()
     }
 
     private fun saveHistory(item: MediaItem? = player.currentMediaItem, positionMs: Long = player.currentPosition) {
