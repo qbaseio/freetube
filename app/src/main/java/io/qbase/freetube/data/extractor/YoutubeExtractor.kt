@@ -26,6 +26,7 @@ import org.schabi.newpipe.extractor.downloader.Downloader
 import org.schabi.newpipe.extractor.feed.FeedInfo
 import org.schabi.newpipe.extractor.kiosk.KioskInfo
 import org.schabi.newpipe.extractor.linkhandler.ListLinkHandler
+import org.schabi.newpipe.extractor.linkhandler.SearchQueryHandler
 import org.schabi.newpipe.extractor.localization.ContentCountry
 import org.schabi.newpipe.extractor.localization.Localization
 import org.schabi.newpipe.extractor.playlist.PlaylistInfo
@@ -61,28 +62,48 @@ class YoutubeExtractor @Inject constructor(
     }
 
     suspend fun kiosk(kiosk: Kiosk, cursor: PageCursor?): ItemPage<ListItem> = withContext(io) {
-        if (cursor == null) {
-            val extractor = YouTube.kioskList.getExtractorById(kiosk.extractorId, null)
-            extractor.fetchPage()
-            val info = KioskInfo.getInfo(extractor)
-            itemPage(info.relatedItems, info.nextPage) { KioskPage(info.url, it) }
-        } else {
-            val state = cursor.value as KioskPage
-            val page = KioskInfo.getMoreItems(YouTube, state.url, state.page)
-            itemPage(page.items, page.nextPage) { KioskPage(state.url, it) }
+        when (val source = kiosk.source) {
+            is KioskSource.NewPipeKiosk -> if (cursor == null) {
+                val extractor = YouTube.kioskList.getExtractorById(source.id, null)
+                extractor.fetchPage()
+                val info = KioskInfo.getInfo(extractor)
+                itemPage(info.relatedItems, info.nextPage) { KioskPage(info.url, it) }
+            } else {
+                val state = cursor.value as KioskPage
+                val page = KioskInfo.getMoreItems(YouTube, state.url, state.page)
+                itemPage(page.items, page.nextPage) { KioskPage(state.url, it) }
+            }
+            is KioskSource.Playlist -> if (cursor == null) {
+                val info = PlaylistInfo.getInfo(YouTube, source.url)
+                itemPage(info.relatedItems, info.nextPage) { it }
+            } else {
+                val page = PlaylistInfo.getMoreItems(YouTube, source.url, cursor.value as Page)
+                itemPage(page.items, page.nextPage) { it }
+            }
+            is KioskSource.Search -> searchPage(
+                YouTube.searchQHFactory.fromQuery(source.query, listOf(SearchFilter.VIDEOS.contentFilter), ""),
+                cursor,
+            )
+            is KioskSource.ChannelVideos -> tabPage(
+                YouTube.channelTabLHFactory.fromQuery("channel/${source.channelId}", listOf(ChannelTabs.VIDEOS), ""),
+                cursor,
+            )
         }
     }
 
     suspend fun search(query: String, filter: SearchFilter, cursor: PageCursor?): ItemPage<ListItem> =
         withContext(io) {
-            val handler = YouTube.searchQHFactory.fromQuery(query, listOf(filter.contentFilter), "")
-            if (cursor == null) {
-                val info = SearchInfo.getInfo(YouTube, handler)
-                itemPage(info.relatedItems, info.nextPage) { it }
-            } else {
-                val page = SearchInfo.getMoreItems(YouTube, handler, cursor.value as Page)
-                itemPage(page.items, page.nextPage) { it }
-            }
+            searchPage(YouTube.searchQHFactory.fromQuery(query, listOf(filter.contentFilter), ""), cursor)
+        }
+
+    /** Blocking: call on [io]. */
+    private fun searchPage(handler: SearchQueryHandler, cursor: PageCursor?): ItemPage<ListItem> =
+        if (cursor == null) {
+            val info = SearchInfo.getInfo(YouTube, handler)
+            itemPage(info.relatedItems, info.nextPage) { it }
+        } else {
+            val page = SearchInfo.getMoreItems(YouTube, handler, cursor.value as Page)
+            itemPage(page.items, page.nextPage) { it }
         }
 
     suspend fun searchSuggestions(query: String): List<String> = withContext(io) {
@@ -106,7 +127,11 @@ class YoutubeExtractor @Inject constructor(
     }
 
     suspend fun channelTab(tab: ChannelTab, cursor: PageCursor?): ItemPage<ListItem> = withContext(io) {
-        val handler = tab.ref.value as ListLinkHandler
+        tabPage(tab.ref.value as ListLinkHandler, cursor)
+    }
+
+    /** Blocking: call on [io]. */
+    private fun tabPage(handler: ListLinkHandler, cursor: PageCursor?): ItemPage<ListItem> =
         if (cursor == null) {
             val info = ChannelTabInfo.getInfo(YouTube, handler)
             itemPage(info.relatedItems, info.nextPage) { it }
@@ -114,7 +139,6 @@ class YoutubeExtractor @Inject constructor(
             val page = ChannelTabInfo.getMoreItems(YouTube, handler, cursor.value as Page)
             itemPage(page.items, page.nextPage) { it }
         }
-    }
 
     /**
      * Latest uploads of a channel for the subscriptions feed (newest first, about 15).
@@ -168,13 +192,36 @@ class YoutubeExtractor @Inject constructor(
     private class KioskPage(val url: String, val page: Page) : Serializable
 }
 
-private val Kiosk.extractorId
+/** Where a Home chip's videos come from (DESIGN.md §5.1, Home). */
+private sealed interface KioskSource {
+    /** A kiosk from NewPipe's YouTube kiosk list. */
+    data class NewPipeKiosk(val id: String) : KioskSource
+
+    data class Playlist(val url: String) : KioskSource
+
+    /** Video results of a YouTube search, in YouTube's order. */
+    data class Search(val query: String) : KioskSource
+
+    /** The Videos tab of a channel, newest first. */
+    data class ChannelVideos(val channelId: String) : KioskSource
+}
+
+/**
+ * NewPipe's `trending_music` and `trending_movies_and_shows` kiosks read YouTube Charts, which answers them with
+ * HTTP 403 (seen 2026-12-17); NewPipe then reports an empty list instead of an error. Its
+ * `trending_podcasts_episodes` kiosk reads youtube.com/podcasts, which YouTube removed (404, and the browse request
+ * returns no content). Music, Trailers and Podcasts therefore read other public YouTube pages.
+ */
+private val Kiosk.source: KioskSource
     get() = when (this) {
-        Kiosk.LIVE -> "live"
-        Kiosk.GAMING -> "trending_gaming"
-        Kiosk.MUSIC -> "trending_music"
-        Kiosk.TRAILERS -> "trending_movies_and_shows"
-        Kiosk.PODCASTS -> "trending_podcasts_episodes"
+        Kiosk.LIVE -> KioskSource.NewPipeKiosk("live")
+        Kiosk.GAMING -> KioskSource.NewPipeKiosk("trending_gaming")
+        // "Top 100 Music Videos Global", published by YouTube Music Global Charts and updated weekly.
+        Kiosk.MUSIC -> KioskSource.Playlist("https://www.youtube.com/playlist?list=PL4fGSI1pDJn5kI81J1fYWK5eZRl1zJ5kM")
+        // Rotten Tomatoes Trailers: new movie and series trailers, several a day.
+        Kiosk.TRAILERS -> KioskSource.ChannelVideos("UCi8e0iOVk1fEOogdfu4YgfA")
+        // Recent, long podcast episodes from many shows, in the viewer's region; pages like any search.
+        Kiosk.PODCASTS -> KioskSource.Search("podcast")
     }
 
 private val SearchFilter.contentFilter
