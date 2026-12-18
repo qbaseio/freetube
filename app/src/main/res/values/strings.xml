@@ -12,7 +12,8 @@
     <string name="nav_home">Home</string>
     <string name="nav_search">Search</string>
     <string name="nav_downloads">Downloads</string>
-    <string name="nav_library">Library</string>
+    <string name="nav_subscriptions">Subscriptions</string>
+    <string name="nav_you">You</string>
     <string name="nav_logging">Logging</string>
 
     <!-- Home -->
@@ -221,7 +222,11 @@
     <string name="playlist_delete_title">Delete \"%1$s\"?</string>
     <string name="playlist_delete_text">The videos stay on YouTube; only this list is deleted.</string>
     <string name="local_playlist_empty">No videos yet. Use \"Save\" on a video, or its ⋮ menu, to add one.</string>
-    <string name="home_subscriptions">Subscriptions</string>
+    <string name="home_search_hint">Search FreeTube</string>
+    <string name="home_try_searching_title">Try searching to get started</string>
+    <string name="home_try_searching_body">Search for videos, or subscribe to channels to fill your Subscriptions tab.</string>
+    <string name="explore">Explore</string>
+    <string name="subscriptions_all">All</string>
     <string name="feed_no_subscriptions">Subscribe to channels to see their latest videos here.</string>
     <string name="feed_empty">No videos from your subscriptions yet.</string>
     <plurals name="feed_failed">

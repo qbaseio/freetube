@@ -74,7 +74,7 @@ fun LibraryScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(title = { Text(stringResource(R.string.nav_library)) }, actions = { SettingsButton(onOpenSettings) })
+            TopAppBar(title = { Text(stringResource(R.string.nav_you)) }, actions = { SettingsButton(onOpenSettings) })
         },
     ) { padding ->
         if (!state.loaded) {
