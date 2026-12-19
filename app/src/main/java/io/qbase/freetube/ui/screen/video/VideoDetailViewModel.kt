@@ -51,6 +51,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import io.qbase.freetube.core.model.CaptionTrack
+import io.qbase.freetube.download.defaultDownloadCaption
+import java.util.Locale
 
 sealed interface VideoDetailUiState {
     data object Loading : VideoDetailUiState
@@ -113,6 +116,17 @@ class VideoDetailViewModel @Inject constructor(
 
     fun setAutoplay(on: Boolean) {
         viewModelScope.launch { settings.update { it.copy(autoplayRelated = on) } }
+    }
+
+    /** The caption language the user last chose; null for the device language (DESIGN.md §16). */
+    val captionLanguage: StateFlow<String?> = settings.settings.map { it.captionLanguage }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** Remembers captions on or off for the next videos and, when [language] isn't null, the language chosen. */
+    fun setCaptionPreference(enabled: Boolean, language: String?) {
+        viewModelScope.launch {
+            settings.update { it.copy(captionsEnabled = enabled, captionLanguage = language ?: it.captionLanguage) }
+        }
     }
 
     private val _events = Channel<VideoDetailEvent>(Channel.BUFFERED)
@@ -198,10 +212,22 @@ class VideoDetailViewModel @Inject constructor(
     /** The download sheet opened: rescan the playlists and preselect the one used last. */
     fun onDownloadSheetOpened() {
         viewModelScope.launch {
+            val prefs = settings.settings.first()
+            // Before the rescan, which can take a moment: the row shouldn't change under the user's finger.
+            downloadCaption.value = (_state.value as? VideoDetailUiState.Loaded)?.detail?.streams?.captions?.let {
+                defaultDownloadCaption(it, prefs.captionsEnabled, prefs.captionLanguage, Locale.getDefault().toLanguageTag())
+            }
             library.refresh()
             val choices = saveToChoices(library.state.value.playlists, downloads.downloads.first())
-            savePlaylist.value = defaultSaveTo(settings.settings.first().downloadLastPlaylist, choices)
+            savePlaylist.value = defaultSaveTo(prefs.downloadLastPlaylist, choices)
         }
+    }
+
+    /** The download sheet's preselected caption track, set when the sheet opens (DESIGN.md §16.4). */
+    val downloadCaption = MutableStateFlow<CaptionTrack?>(null)
+
+    fun selectDownloadCaption(track: CaptionTrack?) {
+        downloadCaption.value = track
     }
 
     fun selectSavePlaylist(name: String) {

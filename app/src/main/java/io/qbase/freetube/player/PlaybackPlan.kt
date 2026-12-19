@@ -1,6 +1,7 @@
 package io.qbase.freetube.player
 
 import io.qbase.freetube.core.model.AudioStream
+import io.qbase.freetube.core.model.CaptionTrack
 import io.qbase.freetube.core.model.Container
 import io.qbase.freetube.core.model.VideoDetail
 import io.qbase.freetube.core.model.VideoStream
@@ -8,13 +9,22 @@ import io.qbase.freetube.core.model.VideoStream
 /** How the player should load a video. Built by [planPlayback]; turned into a MediaSource by [FreeTubeMediaSourceFactory]. */
 sealed interface PlaybackPlan {
     /** Adaptive DASH built from the separate video-only and audio-only streams (DESIGN.md §7.3). */
-    data class Dash(val video: List<VideoStream>, val audio: AudioStream, val durationSec: Long) : PlaybackPlan
+    data class Dash(
+        val video: List<VideoStream>,
+        val audio: AudioStream,
+        val durationSec: Long,
+        val captions: List<CaptionTrack> = emptyList(),
+    ) : PlaybackPlan
 
     /** Audio only, e.g. when no usable video stream exists. */
-    data class AudioOnly(val audio: AudioStream, val durationSec: Long) : PlaybackPlan
+    data class AudioOnly(
+        val audio: AudioStream,
+        val durationSec: Long,
+        val captions: List<CaptionTrack> = emptyList(),
+    ) : PlaybackPlan
 
     /** A single progressive file with audio and video (usually ≤ 360p). */
-    data class Progressive(val url: String) : PlaybackPlan
+    data class Progressive(val url: String, val captions: List<CaptionTrack> = emptyList()) : PlaybackPlan
 
     data class Hls(val url: String) : PlaybackPlan
 
@@ -48,6 +58,7 @@ fun planPlayback(
 ): PlaybackPlan? {
     val streams = detail.streams
     val durationSec = detail.summary.durationSec
+    val captions = streams.captions
 
     if (detail.summary.isLive) {
         streams.hlsUrl?.let { return PlaybackPlan.Hls(it) }
@@ -57,13 +68,13 @@ fun planPlayback(
     val audio = selectAudio(streams.audioOnly)
     if (audio != null && durationSec != null) {
         val video = selectVideoFamily(streams.videoOnly, hardwareFamilies, targetHeight)
-        if (video.isNotEmpty()) return PlaybackPlan.Dash(video, audio, durationSec)
+        if (video.isNotEmpty()) return PlaybackPlan.Dash(video, audio, durationSec, captions)
     }
 
-    streams.muxed.maxByOrNull { it.height }?.let { return PlaybackPlan.Progressive(it.url) }
+    streams.muxed.maxByOrNull { it.height }?.let { return PlaybackPlan.Progressive(it.url, captions) }
     streams.hlsUrl?.let { return PlaybackPlan.Hls(it) }
     streams.dashManifestUrl?.let { return PlaybackPlan.DashUrl(it) }
-    if (audio != null && durationSec != null) return PlaybackPlan.AudioOnly(audio, durationSec)
+    if (audio != null && durationSec != null) return PlaybackPlan.AudioOnly(audio, durationSec, captions)
     return null
 }
 
@@ -110,13 +121,15 @@ private fun AudioStream.isDashable() =
 fun PlaybackPlan.describe(): String = when (this) {
     is PlaybackPlan.Dash -> {
         val family = video.firstNotNullOfOrNull { codecFamily(it.codec) } ?: video.firstOrNull()?.codec
-        "DASH $family ${video.map { it.height }.distinct().joinToString("/")}p + ${audio.describe()}"
+        "DASH $family ${video.map { it.height }.distinct().joinToString("/")}p + ${audio.describe()}" + captions.describe()
     }
-    is PlaybackPlan.AudioOnly -> "audio only: ${audio.describe()}"
-    is PlaybackPlan.Progressive -> "progressive stream"
+    is PlaybackPlan.AudioOnly -> "audio only: ${audio.describe()}" + captions.describe()
+    is PlaybackPlan.Progressive -> "progressive stream" + captions.describe()
     is PlaybackPlan.Hls -> "HLS manifest"
     is PlaybackPlan.DashUrl -> "DASH manifest"
 }
+
+private fun List<CaptionTrack>.describe(): String = if (isEmpty()) "" else " + $size caption tracks"
 
 private fun AudioStream.describe(): String =
     "audio itag $itag ${codec ?: container.name}" +

@@ -59,6 +59,14 @@
     <string name="player_collapse">Back</string>
     <string name="player_settings">Player settings</string>
     <string name="player_quality">Quality</string>
+    <string name="player_captions">Captions</string>
+    <string name="player_captions_turn_on">Turn on captions</string>
+    <string name="player_captions_turn_off">Turn off captions</string>
+    <string name="captions_off">Off</string>
+    <string name="captions_on_toast">Captions on: %1$s</string>
+    <string name="captions_off_toast">Captions off</string>
+    <string name="captions_auto_generated">%1$s (auto-generated)</string>
+    <string name="captions_unknown_language">Unknown language</string>
     <string name="player_speed">Playback speed</string>
     <string name="player_speed_normal">Normal</string>
     <string name="player_autoplay_on">Autoplay is on</string>
@@ -107,6 +115,8 @@
     <string name="download_folder_failed">Download/FreeTube can\'t be used. Check that it exists and try again.</string>
     <string name="downloads_empty">No downloads yet. Use Download on a video page.</string>
     <string name="download_save_to">Save to</string>
+    <string name="download_captions">Captions</string>
+    <string name="download_captions_none">None</string>
     <string name="download_playlist_unsorted">Unsorted</string>
     <string name="download_playlist_new">New playlist…</string>
     <string name="download_playlist_required">Choose a playlist first</string>

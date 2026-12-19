@@ -11,7 +11,15 @@ import kotlinx.serialization.json.Json
 sealed interface DownloadSpec {
     @Serializable
     @SerialName("video")
-    data class Video(val height: Int, val fps: Int, val codec: VideoCodecFamily) : DownloadSpec
+    data class Video(
+        val height: Int,
+        val fps: Int,
+        val codec: VideoCodecFamily,
+        /** The caption track to embed (DESIGN.md §16.4): its BCP 47 language, null for none. */
+        val captionLanguage: String? = null,
+        /** Whether that track is YouTube's auto-generated one. */
+        val captionAuto: Boolean = false,
+    ) : DownloadSpec
 
     @Serializable
     @SerialName("audio")

@@ -110,6 +110,7 @@ fun VideoDetailScreen(
     val segments = if (playingHere && segmentsFor == loaded?.detail?.summary?.id) allSegments else emptyList()
     val inPip = rememberIsInPip()
     val autoplay by viewModel.autoplay.collectAsStateWithLifecycle()
+    val captionLanguage by viewModel.captionLanguage.collectAsStateWithLifecycle()
     val chapters = loaded?.detail?.chapters.orEmpty()
     // Previous / next open the page of the video they skip to, as in YouTube; plain auto-advances don't, unless
     // the queue is a playlist: then the page follows it, in place (DESIGN.md §7.4).
@@ -180,6 +181,8 @@ fun VideoDetailScreen(
             isInPip = inPip,
             segments = segments,
             chapters = chapters,
+            captionLanguage = captionLanguage,
+            onCaptionPreference = viewModel::setCaptionPreference,
         )
         return
     }
@@ -206,6 +209,7 @@ fun VideoDetailScreen(
         }
     }
     val saveTarget by viewModel.saveTarget.collectAsStateWithLifecycle()
+    val downloadCaption by viewModel.downloadCaption.collectAsStateWithLifecycle()
     LaunchedEffect(showSheet) { if (showSheet) viewModel.onDownloadSheetOpened() }
     if (showSheet && loaded != null) {
         DownloadSheet(
@@ -215,6 +219,9 @@ fun VideoDetailScreen(
             defaultAudio = loaded.defaultAudioDownload,
             saveTo = saveTarget,
             onSaveTo = viewModel::selectSavePlaylist,
+            captions = loaded.detail.streams.captions,
+            caption = downloadCaption,
+            onCaption = viewModel::selectDownloadCaption,
             onVideo = {
                 showSheet = false
                 askNotifications()
@@ -263,6 +270,8 @@ fun VideoDetailScreen(
                             onNext = onNext,
                             onBounds = { playerBounds = it },
                             segments = segments,
+                            captionLanguage = captionLanguage,
+                            onCaptionPreference = viewModel::setCaptionPreference,
                         )
                     }
                     val queueController = controller
@@ -429,6 +438,8 @@ private fun PlayerArea(
     onNext: () -> Unit,
     onBounds: (android.graphics.Rect) -> Unit,
     segments: List<PlannedSegment>,
+    captionLanguage: String?,
+    onCaptionPreference: (Boolean, String?) -> Unit,
 ) {
     val modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)
         .onGloballyPositioned { onBounds(it.boundsInWindow().toAndroidRectF().toRect()) }
@@ -447,6 +458,8 @@ private fun PlayerArea(
             onNext = onNext,
             segments = segments,
             chapters = state.detail.chapters,
+            captionLanguage = captionLanguage,
+            onCaptionPreference = onCaptionPreference,
         )
         return
     }

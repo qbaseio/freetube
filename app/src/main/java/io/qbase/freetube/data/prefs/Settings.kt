@@ -12,6 +12,10 @@ data class Settings(
     val backgroundMode: BackgroundMode = BackgroundMode.AUDIO_ONLY,
     val keepPlayingOnTaskRemoved: Boolean = true,
     val autoplayRelated: Boolean = false,
+    /** Captions on for every video, as YouTube remembers them (DESIGN.md §16). */
+    val captionsEnabled: Boolean = false,
+    /** The caption language the user last chose (BCP 47); null means the device language. */
+    val captionLanguage: String? = null,
     /** Tree Uri granted through the system folder picker (DESIGN.md §6.7); null until the first download. */
     val downloadFolderUri: String? = null,
     val downloadDefaultVideoHeight: Int = 1080,

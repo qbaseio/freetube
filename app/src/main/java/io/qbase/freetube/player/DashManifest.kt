@@ -1,6 +1,7 @@
 package io.qbase.freetube.player
 
 import io.qbase.freetube.core.model.AudioStream
+import io.qbase.freetube.core.model.CaptionTrack
 import io.qbase.freetube.core.model.Container
 import io.qbase.freetube.core.model.VideoStream
 
@@ -8,8 +9,16 @@ import io.qbase.freetube.core.model.VideoStream
  * A static DASH manifest for YouTube's progressive itag streams. Each stream is one SegmentBase
  * representation; ExoPlayer reads its index and then fetches small byte ranges, which YouTube does
  * not throttle the way it throttles long single-request downloads.
+ *
+ * Each caption track is a text adaptation set holding one WebVTT file (DESIGN.md §16), which ExoPlayer fetches
+ * only while the track is selected. Its representation id is [Captions.trackId]; its label, the language's name.
  */
-fun buildDashManifest(video: List<VideoStream>, audio: AudioStream?, durationSec: Long): String = buildString {
+fun buildDashManifest(
+    video: List<VideoStream>,
+    audio: AudioStream?,
+    durationSec: Long,
+    captions: List<CaptionTrack> = emptyList(),
+): String = buildString {
     append("""<?xml version="1.0" encoding="UTF-8"?>""").append('\n')
     append("""<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" profiles="urn:mpeg:dash:profile:isoff-on-demand:2011" """)
     append("""type="static" minBufferTime="PT1.5S" mediaPresentationDuration="PT${durationSec}S">""").append('\n')
@@ -36,6 +45,15 @@ fun buildDashManifest(video: List<VideoStream>, audio: AudioStream?, durationSec
         audio.sampleRate?.let { append(""" audioSamplingRate="$it"""") }
         append(">\n")
         segmentBase(audio.url, audio.initRange!!, audio.indexRange!!)
+        append("</Representation>\n</AdaptationSet>\n")
+    }
+
+    captions.forEach { c ->
+        append("""<AdaptationSet contentType="text" mimeType="text/vtt" lang="${xml(c.languageTag)}">""").append('\n')
+        append("""<Role schemeIdUri="urn:mpeg:dash:role:2011" value="subtitle"/>""").append('\n')
+        append("<Label>").append(xml(c.name)).append("</Label>\n")
+        append("""<Representation id="${xml(Captions.trackId(c))}" bandwidth="1">""").append('\n')
+        append("<BaseURL>").append(xml(c.url)).append("</BaseURL>\n")
         append("</Representation>\n</AdaptationSet>\n")
     }
 
