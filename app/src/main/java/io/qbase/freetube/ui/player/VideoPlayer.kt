@@ -40,6 +40,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -142,6 +143,9 @@ fun VideoPlayer(
 
     Box(
         modifier
+            // While video plays here, the display's timeout must not turn the screen off (the service's
+            // wake lock keeps only the CPU and network awake). Paused, ended or off screen: the timeout applies.
+            .then(if (observation.isPlaying) Modifier.keepScreenOn() else Modifier)
             .background(Color.Black)
             .pointerInput(player) {
                 detectTapGestures(
