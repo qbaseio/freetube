@@ -1,0 +1,21 @@
+checking for errors logged in tmp/logs.txt. The emulator ran with -wipe-data flag
+
+---
+
+Plan the change to support google account loging to Youtube to resolve above issue
+
+---
+
+yes, build the sign-in screen and debug action
+
+---
+
+start the emulator and install the debug build
+
+---
+
+git rebase current code with branch dev
+
+---
+
+commit the changes
