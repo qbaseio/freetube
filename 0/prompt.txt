@@ -1,0 +1,9 @@
+FreeTube app auto turns off the scren and lock off it like after 1 or 2 minutes. Let check for the root cause
+
+---
+
+yes, go ahead and fix it
+
+---
+
+create new branch and commit changes to it
