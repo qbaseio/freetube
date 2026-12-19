@@ -52,7 +52,6 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.navigation
 import androidx.navigation.compose.rememberNavController
-import androidx.navigation.toRoute
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import io.qbase.freetube.player.MediaItems
@@ -99,8 +98,11 @@ import kotlinx.serialization.Serializable
 
 // Browse destinations, available inside every browsing tab.
 @Serializable data object SearchRoute
-/** [showPlaylist]: open with the playlist panel shown (a page that follows the playlist from an open panel). */
-@Serializable data class VideoRoute(val id: String, val showPlaylist: Boolean = false)
+/**
+ * [showPlaylist]: open with the playlist panel shown (started from a playlist page, or following the playlist from
+ * an open panel). [slidePlaylistIn]: the panel slides up when it appears (started from a playlist page).
+ */
+@Serializable data class VideoRoute(val id: String, val showPlaylist: Boolean = false, val slidePlaylistIn: Boolean = false)
 @Serializable data class ChannelRoute(val url: String)
 @Serializable data class PlaylistRoute(val url: String)
 
@@ -234,6 +236,7 @@ fun FreeTubeNavHost(
                     popUpTo<VideoRoute> { inclusive = true }
                 }
             },
+            openPlaylistVideo = { navController.navigate(VideoRoute(it, showPlaylist = true, slidePlaylistIn = true)) },
         )
     }
     menuVideo?.let { video ->
@@ -266,14 +269,12 @@ fun FreeTubeNavHost(
         contentWindowInsets = if (fullscreen.value || inPip) WindowInsets(0) else ScaffoldDefaults.contentWindowInsets,
         bottomBar = {
             if (fullscreen.value || inPip) return@Scaffold
+            // As YouTube's watch page, a video page covers the whole screen: no mini player, no tabs.
+            if (currentDestination?.hasRoute(VideoRoute::class) == true) return@Scaffold
             Column {
-                // Hidden on the page of the video that is playing: that page shows the full player.
-                val playingPageOpen = backStackEntry?.takeIf { it.destination.hasRoute(VideoRoute::class) }
-                    ?.toRoute<VideoRoute>()?.id
                 controller?.let { player ->
                     MiniPlayerSlot(
                         player = player,
-                        hiddenForVideoId = playingPageOpen,
                         onOpen = { id -> if (MediaItems.isVideoId(id)) actions.openVideo(id) },
                         onOpenQueue = { showQueue = true },
                         onClose = playerConnection::stop,
@@ -370,13 +371,11 @@ fun FreeTubeNavHost(
 @Composable
 private fun MiniPlayerSlot(
     player: Player,
-    hiddenForVideoId: String?,
     onOpen: (String) -> Unit,
     onOpenQueue: () -> Unit,
     onClose: () -> Unit,
 ) {
-    val playingId = rememberPlayerObservation(player).mediaId ?: return
-    if (playingId == hiddenForVideoId) return
+    rememberPlayerObservation(player).mediaId ?: return
     MiniPlayer(player, onOpen = onOpen, onOpenQueue = onOpenQueue, onClose = onClose)
 }
 

@@ -45,6 +45,8 @@ data class BrowseActions(
      * playlist panel shown if [showPlaylist].
      */
     val replaceVideo: (videoId: String, showPlaylist: Boolean) -> Unit = { id, _ -> openVideo(id) },
+    /** Opens the page of a video started from a playlist page, with the playlist panel open, as in YouTube. */
+    val openPlaylistVideo: (videoId: String) -> Unit = openVideo,
 )
 
 /** Compact row for any [ListItem]. */
@@ -107,7 +109,7 @@ fun VideoCard(video: VideoSummary, onClick: () -> Unit, modifier: Modifier = Mod
 
 /**
  * Compact video row. [onMenu] adds a ⋮ button; [progress] (0..1) draws how far the user watched;
- * [trailing] replaces the menu button (e.g. a remove button).
+ * [trailing] replaces the menu button (e.g. a remove button); [nowPlaying] marks the thumbnail as playing.
  */
 @Composable
 fun VideoRow(
@@ -117,6 +119,7 @@ fun VideoRow(
     onMenu: (() -> Unit)? = null,
     progress: Float? = null,
     trailing: (@Composable () -> Unit)? = null,
+    nowPlaying: Boolean = false,
 ) {
     Row(
         modifier
@@ -132,6 +135,8 @@ fun VideoRow(
                 isLive = video.isLive,
                 isShort = video.isShort,
                 modifier = Modifier.fillMaxWidth(),
+                badgeIcon = if (nowPlaying) painterResource(R.drawable.ic_equalizer) else null,
+                badgeIconDescription = if (nowPlaying) stringResource(R.string.playlist_now_playing) else null,
             )
             if (progress != null) {
                 LinearProgressIndicator(

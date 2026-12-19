@@ -232,6 +232,16 @@ interface LocalPlaylistDao {
     @Insert
     suspend fun insert(playlist: LocalPlaylistEntity): Long
 
+    /** Inserts [playlist] with [videos] as its items, in one transaction. */
+    @Transaction
+    suspend fun insertWith(playlist: LocalPlaylistEntity, videos: List<VideoColumns>): Long {
+        val id = insert(playlist)
+        videos.forEachIndexed { position, video ->
+            insertItem(LocalPlaylistItemEntity(playlistId = id, position = position, video = video, addedAt = playlist.createdAt))
+        }
+        return id
+    }
+
     @Query("UPDATE local_playlists SET name = :name, updated_at = :at WHERE id = :id")
     suspend fun rename(id: Long, name: String, at: Long)
 
