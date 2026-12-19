@@ -1,0 +1,5 @@
+Let compare how FreeTube and YouTube handle a playlist and update FreeTube user flow to look like YouTube official app. Video tmp/playlist.webm records how official YouTube app handles a playlist, let use it as the reference.
+
+---
+
+create a feature branch and commit this change to it
