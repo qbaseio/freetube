@@ -2,7 +2,6 @@ package io.qbase.freetube.ui.screen.logs
 
 import android.content.ClipData
 import android.content.Intent
-import androidx.annotation.StringRes
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
@@ -64,6 +63,7 @@ import io.qbase.freetube.R
 import io.qbase.freetube.core.logging.LogEntry
 import io.qbase.freetube.core.logging.LogLevel
 import io.qbase.freetube.ui.components.MessageState
+import io.qbase.freetube.ui.components.labelRes
 
 /** The Logging tab (DESIGN.md §15.3), shown while Settings → Diagnostics → Record app logs is on. */
 @Composable
@@ -240,7 +240,7 @@ private fun LevelMenu(selected: LogLevel, onSelect: (LogLevel) -> Unit) {
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             LogLevel.entries.filter { it != LogLevel.ASSERT }.forEach { level ->
                 DropdownMenuItem(
-                    text = { Text(stringResource(level.label)) },
+                    text = { Text(stringResource(level.labelRes)) },
                     onClick = {
                         onSelect(level)
                         open = false
@@ -332,14 +332,3 @@ private fun LogRow(entry: LogEntry, selected: Boolean, onTap: () -> Unit, onLong
             .padding(horizontal = 12.dp, vertical = 2.dp),
     )
 }
-
-@get:StringRes
-private val LogLevel.label: Int
-    get() = when (this) {
-        LogLevel.VERBOSE -> R.string.logs_level_verbose
-        LogLevel.DEBUG -> R.string.logs_level_debug
-        LogLevel.INFO -> R.string.logs_level_info
-        LogLevel.WARN -> R.string.logs_level_warn
-        LogLevel.ERROR -> R.string.logs_level_error
-        LogLevel.ASSERT -> R.string.logs_level_assert
-    }

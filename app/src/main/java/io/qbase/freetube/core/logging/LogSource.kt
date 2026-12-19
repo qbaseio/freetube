@@ -11,22 +11,22 @@ import kotlinx.coroutines.launch
 import java.io.IOException
 import javax.inject.Inject
 
-/** Raw log lines, until the collector stops collecting. Seam for tests (DESIGN.md §15.1). */
+/** Raw log lines from [minLevel] up, until the collector stops collecting. Seam for tests (DESIGN.md §15.1). */
 fun interface LogSource {
-    fun lines(): Flow<String>
+    fun lines(minLevel: LogLevel): Flow<String>
 }
 
 /**
  * The app's own logcat. logd returns an app's own UID's lines without `READ_LOGS`, also those of an earlier
  * process of the app (a crash before a restart). `-T` first prints the most recent [BACKLOG] lines the device
- * buffer still holds, then follows.
+ * buffer still holds, then follows. Logcat itself drops lines below the level it is given.
  */
 class LogcatSource @Inject constructor(
     @param:IoDispatcher private val io: CoroutineDispatcher,
 ) : LogSource {
 
-    override fun lines(): Flow<String> = channelFlow {
-        val process = ProcessBuilder("logcat", "-v", "threadtime", "-T", BACKLOG.toString())
+    override fun lines(minLevel: LogLevel): Flow<String> = channelFlow {
+        val process = ProcessBuilder(logcatArgs(minLevel, BACKLOG))
             .redirectErrorStream(true)
             .start()
         process.outputStream.close()

@@ -19,7 +19,8 @@ import javax.inject.Singleton
 
 /**
  * Keeps the app's recent log lines in memory while logging is on (DESIGN.md §15.1). `FreeTubeApp` calls
- * [start] and [stop] from the `debug.loggingEnabled` setting. Lines are published at most every [batchMs], so
+ * [start] and [stop] from the `debug.loggingEnabled` and `debug.loggingLevel` settings. Only lines at the
+ * recording level or above are kept. Lines are published at most every [batchMs], so
  * a burst of lines doesn't recompose the Logging screen once per line. Nothing is written to disk.
  */
 @Singleton
@@ -40,15 +41,24 @@ class LogCollector internal constructor(
     /** Bumped by [stop], so a reader that is still winding down can't add lines to an emptied buffer. */
     private var generation = 0
     private var job: Job? = null
+    private var level: LogLevel? = null
 
     private val _entries = MutableStateFlow<List<LogEntry>>(emptyList())
 
     /** The kept lines, oldest first; at most [CAPACITY]. */
     val entries: StateFlow<List<LogEntry>> = _entries.asStateFlow()
 
-    fun start() {
+    /**
+     * Reads lines at [minLevel] or above. While running at another level, it restarts: the buffer is emptied
+     * and logcat's backlog is read again at the new level.
+     */
+    fun start(minLevel: LogLevel) {
         synchronized(lock) {
-            if (job?.isActive == true) return
+            if (job?.isActive == true) {
+                if (minLevel == level) return
+                stop()
+            }
+            level = minLevel
             val gen = generation
             job = scope.launch {
                 val publisher = launch {
@@ -58,7 +68,10 @@ class LogCollector internal constructor(
                     }
                 }
                 try {
-                    source.lines().collect { line -> parseLogcatLine(line)?.let { add(it, gen) } }
+                    source.lines(minLevel).collect { line ->
+                        // Logcat filters too; this keeps the rule for any source.
+                        parseLogcatLine(line)?.takeIf { it.level >= minLevel }?.let { add(it, gen) }
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -76,6 +89,7 @@ class LogCollector internal constructor(
             generation++
             job?.cancel()
             job = null
+            level = null
             buffer.clear()
             dirty = false
             _entries.value = emptyList()

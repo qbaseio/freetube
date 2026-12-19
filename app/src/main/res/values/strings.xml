@@ -281,6 +281,8 @@
     <string name="settings_section_about">About</string>
     <string name="settings_section_diagnostics">Diagnostics</string>
     <string name="settings_logging">Record app logs</string>
+    <string name="settings_logging_level">Recording level</string>
+    <string name="settings_logging_level_records">Records %1$s and above</string>
     <string name="settings_logging_summary">Adds a Logging tab that shows what the app logs, to help find why something fails. Logs can include video titles and links. They stay on this device unless you share them.</string>
     <string name="settings_theme">Theme</string>
     <string name="settings_theme_system">System default</string>

@@ -28,6 +28,7 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import dagger.hilt.android.AndroidEntryPoint
 import io.qbase.freetube.MainActivity
+import io.qbase.freetube.core.logging.LogLevel
 import io.qbase.freetube.core.logging.appLog
 import io.qbase.freetube.core.logging.redactStreamUrls
 import io.qbase.freetube.core.model.Outcome
@@ -125,7 +126,7 @@ class PlaybackService : MediaSessionService() {
             settingsRepository.settings.collect {
                 settings = it
                 skipper.onSettings(it)
-                applyLogging(it.loggingEnabled)
+                applyLogging(it.loggingEnabled && it.loggingLevel <= LogLevel.DEBUG)
             }
         }
         // Watch history: the position is saved every few seconds while playing, and on pause.
@@ -302,7 +303,10 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
-    /** Media3's `EventLogger` logs player events only while in-app logging is on (DESIGN.md §15.2): it is verbose. */
+    /**
+     * Media3's `EventLogger` logs player events only while in-app logging is on at Debug or lower (DESIGN.md
+     * §15.2): it is verbose, and logs at debug level, so above Debug its lines would only be dropped.
+     */
     private fun applyLogging(enabled: Boolean) {
         val current = eventLogger
         if (enabled && current == null) {

@@ -53,11 +53,13 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.qbase.freetube.BuildConfig
 import io.qbase.freetube.R
+import io.qbase.freetube.core.logging.LogLevel
 import io.qbase.freetube.data.prefs.AudioDownloadFormat
 import io.qbase.freetube.data.prefs.BackgroundMode
 import io.qbase.freetube.data.prefs.ThemeMode
 import io.qbase.freetube.data.prefs.VideoCodec
 import io.qbase.freetube.ui.components.FullScreenLoading
+import io.qbase.freetube.ui.components.labelRes
 import io.qbase.freetube.ui.download.audioLabel
 import io.qbase.freetube.ui.download.rememberFreeTubeFolderGrant
 
@@ -274,6 +276,18 @@ fun SettingsScreen(onBack: () -> Unit, onOpenLicenses: () -> Unit, viewModel: Se
                     checked = s.loggingEnabled,
                     onChange = { v -> update { it.copy(loggingEnabled = v) } },
                 )
+            }
+            if (s.loggingEnabled) {
+                item {
+                    ChoiceSetting(
+                        title = stringResource(R.string.settings_logging_level),
+                        options = LogLevel.entries,
+                        selected = s.loggingLevel,
+                        label = { stringResource(it.labelRes) },
+                        onSelect = { v -> update { it.copy(loggingLevel = v) } },
+                        description = { stringResource(R.string.settings_logging_level_records, stringResource(it.labelRes)) },
+                    )
+                }
             }
 
             item { Section(R.string.settings_section_about) }
