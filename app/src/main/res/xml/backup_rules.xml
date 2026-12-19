@@ -1,13 +1,7 @@
-<?xml version="1.0" encoding="utf-8"?><!--
-   Sample backup rules file; uncomment and customize as necessary.
-   See https://developer.android.com/guide/topics/data/autobackup
-   for details.
-   Note: This file is ignored for devices older than API 31
-   See https://developer.android.com/about/versions/12/backup-restore
--->
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Auto Backup rules (Android 11 and lower format; data_extraction_rules.xml applies on 12+). -->
 <full-backup-content>
-    <!--
-   <include domain="sharedpref" path="."/>
-   <exclude domain="sharedpref" path="device.xml"/>
--->
+    <!-- The optional YouTube login (DESIGN.md §5.3) never leaves the device. noBackupFilesDir is already
+         skipped; the rule keeps it that way if the store ever moves. -->
+    <exclude domain="file" path="account/" />
 </full-backup-content>

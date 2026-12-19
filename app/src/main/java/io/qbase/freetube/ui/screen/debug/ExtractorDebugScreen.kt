@@ -1,5 +1,6 @@
 package io.qbase.freetube.ui.screen.debug
 
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,6 +19,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -35,9 +37,11 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import io.qbase.freetube.R
+import io.qbase.freetube.core.account.AccountState
 import io.qbase.freetube.core.model.AudioStream
 import io.qbase.freetube.core.model.VideoDetail
 import io.qbase.freetube.core.model.VideoStream
+import io.qbase.freetube.ui.account.SignInActivity
 import io.qbase.freetube.ui.components.message
 
 /** Debug-only screen: resolve a video id or URL through NewPipeExtractor and list its streams (M0 exit criterion). */
@@ -47,10 +51,16 @@ fun ExtractorDebugScreen(
     viewModel: ExtractorDebugViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val account by viewModel.account.collectAsStateWithLifecycle()
+    val signIn = rememberLauncherForActivityResult(SignInActivity.Contract()) {}
     ExtractorDebugContent(
         state = state,
+        account = account,
         onInputChange = viewModel::onInputChange,
         onResolve = viewModel::resolve,
+        onSignIn = { signIn.launch(Unit) },
+        onSignOut = viewModel::signOut,
+        onProbe = viewModel::probe,
         onBack = onBack,
     )
 }
@@ -59,10 +69,15 @@ fun ExtractorDebugScreen(
 @Composable
 private fun ExtractorDebugContent(
     state: ExtractorDebugUiState,
+    account: AccountState,
     onInputChange: (String) -> Unit,
     onResolve: () -> Unit,
+    onSignIn: () -> Unit,
+    onSignOut: () -> Unit,
+    onProbe: () -> Unit,
     onBack: () -> Unit,
 ) {
+    val accountText = stringResource(R.string.debug_signed_in_account, account.name)
     Scaffold(
         topBar = {
             TopAppBar(
@@ -95,6 +110,25 @@ private fun ExtractorDebugContent(
                         Text(stringResource(R.string.debug_extractor_resolve))
                     }
                 }
+            }
+            // Temporary signed-in probe (plan step 0 of the sign-in fallback).
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(accountText, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                    if (account == AccountState.SignedIn) {
+                        OutlinedButton(onClick = onSignOut) { Text(stringResource(R.string.debug_sign_out)) }
+                    } else {
+                        OutlinedButton(onClick = onSignIn) { Text(stringResource(R.string.debug_sign_in)) }
+                    }
+                    OutlinedButton(onClick = onProbe, enabled = !state.probing && state.input.isNotBlank()) {
+                        Text(stringResource(R.string.debug_signed_in_probe))
+                    }
+                }
+            }
+            if (state.probing) item { CircularProgressIndicator() }
+            state.probe?.let { lines ->
+                items(lines) { Text(it, style = MaterialTheme.typography.bodySmall) }
+                item { HorizontalDivider() }
             }
             if (state.loading) item { CircularProgressIndicator() }
             state.error?.let { error ->

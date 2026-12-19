@@ -1,19 +1,12 @@
-<?xml version="1.0" encoding="utf-8"?><!--
-   Sample data extraction rules file; uncomment and customize as necessary.
-   See https://developer.android.com/about/versions/12/backup-restore#xml-changes
-   for details.
--->
+<?xml version="1.0" encoding="utf-8"?>
+<!-- See https://developer.android.com/about/versions/12/backup-restore#xml-changes -->
 <data-extraction-rules>
+    <!-- The optional YouTube login (DESIGN.md §5.3) never leaves the device, by backup or device transfer.
+         noBackupFilesDir is already skipped; the rule keeps it that way if the store ever moves. -->
     <cloud-backup>
-        <!-- TODO: Use <include> and <exclude> to control what is backed up.
-        <include .../>
-        <exclude .../>
-        -->
+        <exclude domain="file" path="account/" />
     </cloud-backup>
-    <!--
     <device-transfer>
-        <include .../>
-        <exclude .../>
+        <exclude domain="file" path="account/" />
     </device-transfer>
-    -->
 </data-extraction-rules>

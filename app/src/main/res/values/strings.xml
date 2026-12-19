@@ -189,6 +189,10 @@
     <string name="debug_extractor_title">Extractor debug</string>
     <string name="debug_extractor_input_label">Video ID or URL</string>
     <string name="debug_extractor_resolve">Resolve</string>
+    <string name="debug_signed_in_account">Account: %1$s</string>
+    <string name="debug_sign_in">Sign in</string>
+    <string name="debug_sign_out">Sign out</string>
+    <string name="debug_signed_in_probe">Probe</string>
 
     <!-- Errors -->
     <string name="error_age_restricted">This video is age-restricted.</string>
@@ -198,6 +202,7 @@
     <string name="error_bot_sign_in">YouTube is asking to sign in to confirm you are not a bot. FreeTube works without an account: try again later or on another network.</string>
     <string name="action_verify_not_bot">I\'m not a bot</string>
     <string name="bot_check_title">Confirm you\'re not a bot</string>
+    <string name="sign_in_title">Sign in to YouTube</string>
     <string name="error_extraction_broken">YouTube changed something. An app update is needed.</string>
     <string name="error_network">Network error. Check your connection.</string>
     <string name="error_invalid_input">That is not a YouTube video ID or URL.</string>

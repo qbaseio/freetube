@@ -69,6 +69,12 @@
             android:exported="false"
             android:theme="@style/Theme.FreeTube" />
 
+        <!-- Optional Google sign-in for YouTube in a WebView (DESIGN.md §5.3). Opened only from the app's own screens. -->
+        <activity
+            android:name=".ui.account.SignInActivity"
+            android:exported="false"
+            android:theme="@style/Theme.FreeTube" />
+
         <service
             android:name=".player.PlaybackService"
             android:exported="true"
