@@ -1,0 +1,54 @@
+{
+  "cli_version": "0.14.1",
+  "checkpoint_id": "01MA633MGDX82A4QM8Y2RP667T",
+  "strategy": "manual-commit",
+  "branch": "feature/bot-check-captcha",
+  "checkpoints_count": 2,
+  "files_touched": [
+    "CLAUDE.md",
+    "app/src/main/java/io/qbase/freetube/FreeTubeApp.kt",
+    "app/src/main/java/io/qbase/freetube/core/logging/LogCollector.kt",
+    "app/src/main/java/io/qbase/freetube/core/logging/LogLines.kt",
+    "app/src/main/java/io/qbase/freetube/core/logging/LogSource.kt",
+    "app/src/main/java/io/qbase/freetube/data/prefs/Settings.kt",
+    "app/src/main/java/io/qbase/freetube/data/prefs/SettingsRepository.kt",
+    "app/src/main/java/io/qbase/freetube/player/PlaybackService.kt",
+    "app/src/main/java/io/qbase/freetube/ui/components/LogLevelLabels.kt",
+    "app/src/main/java/io/qbase/freetube/ui/screen/logs/LogsScreen.kt",
+    "app/src/main/java/io/qbase/freetube/ui/screen/settings/SettingsScreen.kt",
+    "app/src/main/res/values/strings.xml",
+    "app/src/test/java/io/qbase/freetube/core/logging/LogCollectorTest.kt",
+    "app/src/test/java/io/qbase/freetube/core/logging/LogLinesTest.kt",
+    "docs/DESIGN.md"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 60,
+    "cache_creation_tokens": 48279,
+    "cache_read_tokens": 4108367,
+    "output_tokens": 20169,
+    "api_call_count": 30
+  },
+  "redaction": {
+    "replacements": 27,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 21,
+      "key_context": 6,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
