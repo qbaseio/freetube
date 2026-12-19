@@ -32,6 +32,15 @@ class LocalPlaylistRepository @Inject constructor(
         return dao.insert(LocalPlaylistEntity(name = name.trim(), createdAt = now, updatedAt = now))
     }
 
+    /** A new playlist named [name] holding [videos], in their order. Returns its id. */
+    suspend fun createWith(name: String, videos: List<VideoSummary>): Long {
+        val now = System.currentTimeMillis()
+        return dao.insertWith(
+            LocalPlaylistEntity(name = name.trim(), createdAt = now, updatedAt = now),
+            videos.map(VideoColumns::of),
+        )
+    }
+
     suspend fun rename(id: Long, name: String) = dao.rename(id, name.trim(), System.currentTimeMillis())
 
     suspend fun delete(id: Long) = dao.delete(id)

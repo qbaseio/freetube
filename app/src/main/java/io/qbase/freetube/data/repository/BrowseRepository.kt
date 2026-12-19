@@ -11,6 +11,7 @@ import io.qbase.freetube.core.model.ListItem
 import io.qbase.freetube.core.model.Outcome
 import io.qbase.freetube.core.model.PageCursor
 import io.qbase.freetube.core.model.PlaylistDetail
+import io.qbase.freetube.core.model.VideoSummary
 import io.qbase.freetube.data.extractor.YoutubeExtractor
 import io.qbase.freetube.data.repository.paging.CursorPagingSource
 import kotlinx.coroutines.flow.Flow
@@ -33,6 +34,11 @@ class BrowseRepository @Inject constructor(
     /** One further page of a playlist, for the player's queue (DESIGN.md §7.4). */
     suspend fun playlistPage(url: String, cursor: PageCursor): Outcome<ItemPage<ListItem>> =
         outcomeOf { extractor.playlistPage(url, cursor) }
+
+    /** Every video of [playlist], paging through it from its first page (Save to library). */
+    suspend fun allPlaylistVideos(playlist: PlaylistDetail): Outcome<List<VideoSummary>> = outcomeOf {
+        collectPlaylistVideos(playlist.firstPage) { extractor.playlistPage(playlist.url, it) }
+    }
 
     /** Videos of a playlist loaded with [playlist]; its first page is reused instead of fetched again. */
     fun playlistItems(playlist: PlaylistDetail): Flow<PagingData<ListItem>> = pager { cursor ->

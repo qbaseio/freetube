@@ -1,5 +1,9 @@
 package io.qbase.freetube.ui.screen.video
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -114,6 +118,8 @@ fun VideoDetailScreen(
     val playlistState = controller?.let { rememberPlaylistState(it) }
     val inPlaylist = playingHere && playlistState?.playlist != null
     var playlistExpanded by rememberSaveable { mutableStateOf(viewModel.showPlaylistInitially) }
+    // The panel slides up when opened from a playlist page or from the card, not on a page that follows the queue.
+    var slidePanelIn by remember { mutableStateOf(viewModel.slidePlaylistIn) }
     // The item that played last while connected: the page follows only if it showed that item.
     var lastCurrentId by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(currentId) {
@@ -264,13 +270,20 @@ fun VideoDetailScreen(
                         // As in YouTube, the open playlist fills the page under the player.
                         Column(Modifier.fillMaxSize()) {
                             Box(Modifier.zIndex(1f)) { player() }
-                            PlaylistPanel(
-                                player = queueController,
-                                state = playlistState,
-                                onCollapse = { playlistExpanded = false },
-                                onVideoMenu = actions.openVideoMenu,
+                            val appear = remember { MutableTransitionState(!slidePanelIn) }.apply { targetState = true }
+                            AnimatedVisibility(
+                                visibleState = appear,
+                                enter = slideInVertically { it } + fadeIn(),
                                 modifier = Modifier.weight(1f),
-                            )
+                            ) {
+                                PlaylistPanel(
+                                    player = queueController,
+                                    state = playlistState,
+                                    onCollapse = { playlistExpanded = false },
+                                    onVideoMenu = actions.openVideoMenu,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
                         }
                     } else {
                         VideoDetailContent(
@@ -285,7 +298,10 @@ fun VideoDetailScreen(
                                 {
                                     PlaylistCard(
                                         playlistState,
-                                        onExpand = { playlistExpanded = true },
+                                        onExpand = {
+                                            slidePanelIn = true
+                                            playlistExpanded = true
+                                        },
                                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                                     )
                                 }

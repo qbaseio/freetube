@@ -95,6 +95,9 @@ class VideoDetailViewModel @Inject constructor(
     /** Whether the page opens with the playlist panel shown. */
     val showPlaylistInitially = route.showPlaylist
 
+    /** Whether the playlist panel slides in when it first shows (opened from a playlist page, not following it). */
+    val slidePlaylistIn = route.slidePlaylistIn
+
     private val _state = MutableStateFlow<VideoDetailUiState>(VideoDetailUiState.Loading)
     val state: StateFlow<VideoDetailUiState> = _state.asStateFlow()
 
