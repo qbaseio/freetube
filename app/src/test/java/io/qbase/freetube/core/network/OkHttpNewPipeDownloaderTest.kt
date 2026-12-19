@@ -13,7 +13,8 @@ import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
 
 class OkHttpNewPipeDownloaderTest {
     private val server = MockWebServer()
-    private val downloader = OkHttpNewPipeDownloader(OkHttpClient())
+    private val botCheckCookies = BotCheckCookies()
+    private val downloader = OkHttpNewPipeDownloader(OkHttpClient(), botCheckCookies)
 
     @Before fun setUp() = server.start()
     @After fun tearDown() = server.close()
@@ -70,8 +71,20 @@ class OkHttpNewPipeDownloaderTest {
     fun `HTTP 429 throws ReCaptchaException`() {
         server.enqueue(MockResponse.Builder().code(429).build())
 
-        assertThrows(ReCaptchaException::class.java) {
+        val e = assertThrows(ReCaptchaException::class.java) {
             downloader.execute(Request.newBuilder().get(server.url("/").toString()).build())
         }
+        // Not Google's challenge page (a local server): the check opens YouTube instead.
+        assertEquals(BotCheck.FALLBACK_URL, e.url)
+    }
+
+    @Test
+    fun `solved bot check cookies go only to YouTube`() {
+        botCheckCookies.value = "GOOGLE_ABUSE_EXEMPTION=x"
+        server.enqueue(MockResponse.Builder().code(200).build())
+
+        downloader.execute(Request.newBuilder().get(server.url("/").toString()).setHeader("Cookie", "a=1").build())
+
+        assertEquals(listOf("a=1"), server.takeRequest().headers.values("Cookie"))
     }
 }

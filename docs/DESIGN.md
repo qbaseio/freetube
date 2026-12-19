@@ -191,7 +191,16 @@ Map extractor exceptions to typed errors: `AgeRestricted`, `GeoBlocked`, `Unavai
 
 NewPipe throws `AgeRestrictedContentException` for only some of YouTube's age gates; others (for example `LOGIN_REQUIRED: "Sign in to confirm your age"`) arrive as a plain `ContentNotAvailableException`. `isAgeGate()` maps those to `AgeRestricted` by YouTube's English wording (the status alone also covers private videos). YouTube words the reason in the app's language, so in other languages these still show as unavailable.
 
-The player shows the same messages (M6). A video that fails to resolve in the service throws `ResolveException`, whose message carries the error kind as a code (`PlaybackErrors`): a `PlaybackException` reaches controllers as a bundle that keeps only its cause's class name and message, so the typed error can't travel otherwise.
+#### Bot checks
+
+YouTube's bot checks come in two kinds, and `BotCheck(captchaUrl)` tells them apart:
+
+- **reCAPTCHA** (`ReCaptchaException`, `captchaUrl` set). YouTube redirects a flagged request to Google's challenge page (`google.com/sorry/…`), which answers HTTP 429. `OkHttpNewPipeDownloader` throws with that page's URL, or with `https://www.youtube.com/` when the 429 didn't come from it (a flagged network gets redirected there too). Error states and the player show an **I'm not a bot** button. It opens `BotCheckActivity`, which shows the page in a WebView that uses the extractor's User-Agent. When the WebView leaves the challenge page, the activity keeps the `GOOGLE_ABUSE_EXEMPTION` cookie and the jar cookies that come with it, from the `google_abuse` query parameter or the cookie jar (`BotCheck.solvedCookies`). It then returns OK, and the caller retries. `BotCheckCookies` holds those cookies in memory only, and `OkHttpNewPipeDownloader` adds them to every request to a `youtube.com` host. A Cookie value that the extractor sets itself wins over them. The WebView's own cookies and storage are cleared when the activity finishes. The activity isn't exported, and it loads only an https challenge page or YouTube (`BotCheck.challengeUrl`).
+- **"Sign in to confirm you're not a bot"** (`SignInConfirmNotBotException`, `captchaUrl` null). Only a Google account gets past it, and the app has none (§1.2). The message suggests trying later or on another network. There is no button.
+
+The helpers in `BotCheck` are pure and unit-tested.
+
+The player shows the same messages (M6). A video that fails to resolve in the service throws `ResolveException`, whose message carries the error kind as a code (`PlaybackErrors`; a solvable bot check also carries its challenge URL): a `PlaybackException` reaches controllers as a bundle that keeps only its cause's class name and message, so the typed error can't travel otherwise.
 
 ---
 
@@ -582,6 +591,9 @@ The sleep timer lives in `PlaybackService`, so it fires with the screen off. Cho
     android:foregroundServiceType="mediaPlayback">
   <intent-filter><action android:name="androidx.media3.session.MediaSessionService" /></intent-filter>
 </service>
+
+<!-- YouTube's reCAPTCHA bot check in a WebView (§5.3). -->
+<activity android:name=".ui.botcheck.BotCheckActivity" android:exported="false" />
 
 <service android:name=".download.DownloadJobService"
     android:permission="android.permission.BIND_JOB_SERVICE"

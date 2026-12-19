@@ -6,8 +6,11 @@ sealed interface AppError {
     data object GeoBlocked : AppError
     /** The video is private, removed, members-only, paid, or otherwise unavailable. */
     data class Unavailable(val reason: String?) : AppError
-    /** YouTube asks for a captcha or a "confirm you're not a bot" sign-in. */
-    data object BotCheck : AppError
+    /**
+     * YouTube asks to confirm the user isn't a bot. With a [captchaUrl] it is a reCAPTCHA the user can solve in
+     * `BotCheckActivity`; without one it is a "Sign in to confirm you're not a bot", which needs a Google account.
+     */
+    data class BotCheck(val captchaUrl: String?) : AppError
     /** YouTube changed something and the extractor needs an update. */
     data class ExtractionBroken(val message: String?) : AppError
     data object Network : AppError

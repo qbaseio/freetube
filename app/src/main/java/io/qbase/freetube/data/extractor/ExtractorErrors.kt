@@ -3,6 +3,7 @@ package io.qbase.freetube.data.extractor
 import io.qbase.freetube.core.logging.appLog
 import io.qbase.freetube.core.logging.redactStreamUrls
 import io.qbase.freetube.core.model.AppError
+import io.qbase.freetube.core.network.BotCheck
 import org.schabi.newpipe.extractor.exceptions.AgeRestrictedContentException
 import org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException
 import org.schabi.newpipe.extractor.exceptions.ContentNotSupportedException
@@ -25,7 +26,8 @@ fun Throwable.toAppError(): AppError {
     val error = when (this) {
         is AgeRestrictedContentException -> AppError.AgeRestricted
         is GeographicRestrictionException, is UnsupportedContentInCountryException -> AppError.GeoBlocked
-        is ReCaptchaException, is SignInConfirmNotBotException -> AppError.BotCheck
+        is ReCaptchaException -> AppError.BotCheck(BotCheck.challengeUrl(url))
+        is SignInConfirmNotBotException -> AppError.BotCheck(captchaUrl = null)
         is ContentNotAvailableException -> if (isAgeGate(message)) AppError.AgeRestricted else AppError.Unavailable(message)
         is ContentNotSupportedException -> AppError.Unavailable(message)
         is ExtractionException -> AppError.ExtractionBroken(message)
