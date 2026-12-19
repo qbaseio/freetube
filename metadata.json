@@ -1,0 +1,81 @@
+{
+  "cli_version": "0.14.1",
+  "checkpoint_id": "01MA7F87JNNPECSR6ZW7XAA9QN",
+  "strategy": "manual-commit",
+  "branch": "feature/captions",
+  "checkpoints_count": 2,
+  "files_touched": [
+    "CLAUDE.md",
+    "app/src/main/java/io/qbase/freetube/core/logging/LogLines.kt",
+    "app/src/main/java/io/qbase/freetube/core/model/Video.kt",
+    "app/src/main/java/io/qbase/freetube/data/extractor/StreamInfoMapper.kt",
+    "app/src/main/java/io/qbase/freetube/data/prefs/Settings.kt",
+    "app/src/main/java/io/qbase/freetube/data/prefs/SettingsRepository.kt",
+    "app/src/main/java/io/qbase/freetube/download/CaptionFiles.kt",
+    "app/src/main/java/io/qbase/freetube/download/DownloadEngine.kt",
+    "app/src/main/java/io/qbase/freetube/download/DownloadModels.kt",
+    "app/src/main/java/io/qbase/freetube/download/DownloadSelection.kt",
+    "app/src/main/java/io/qbase/freetube/download/ffmpeg/FfmpegCommands.kt",
+    "app/src/main/java/io/qbase/freetube/player/CaptionTracks.kt",
+    "app/src/main/java/io/qbase/freetube/player/Captions.kt",
+    "app/src/main/java/io/qbase/freetube/player/DashManifest.kt",
+    "app/src/main/java/io/qbase/freetube/player/FreeTubeMediaSourceFactory.kt",
+    "app/src/main/java/io/qbase/freetube/player/PlaybackPlan.kt",
+    "app/src/main/java/io/qbase/freetube/player/PlaybackService.kt",
+    "app/src/main/java/io/qbase/freetube/ui/download/DownloadSheet.kt",
+    "app/src/main/java/io/qbase/freetube/ui/player/Captions.kt",
+    "app/src/main/java/io/qbase/freetube/ui/player/PlayerControls.kt",
+    "app/src/main/java/io/qbase/freetube/ui/player/PlayerObservation.kt",
+    "app/src/main/java/io/qbase/freetube/ui/player/PlayerSettingsSheet.kt",
+    "app/src/main/java/io/qbase/freetube/ui/player/VideoPlayer.kt",
+    "app/src/main/java/io/qbase/freetube/ui/screen/video/VideoDetailScreen.kt",
+    "app/src/main/java/io/qbase/freetube/ui/screen/video/VideoDetailViewModel.kt",
+    "app/src/main/jniLibs/arm64-v8a/libffmpeg.so",
+    "app/src/main/jniLibs/x86_64/libffmpeg.so",
+    "app/src/main/res/drawable/ic_closed_caption.xml",
+    "app/src/main/res/drawable/ic_closed_caption_off.xml",
+    "app/src/main/res/values/strings.xml",
+    "app/src/test/java/io/qbase/freetube/core/logging/LogLinesTest.kt",
+    "app/src/test/java/io/qbase/freetube/data/extractor/CaptionMappingTest.kt",
+    "app/src/test/java/io/qbase/freetube/data/extractor/YoutubeExtractorSmokeTest.kt",
+    "app/src/test/java/io/qbase/freetube/download/CaptionFilesTest.kt",
+    "app/src/test/java/io/qbase/freetube/download/DownloadEngineTest.kt",
+    "app/src/test/java/io/qbase/freetube/download/DownloadSelectionTest.kt",
+    "app/src/test/java/io/qbase/freetube/download/ffmpeg/FfmpegCommandsTest.kt",
+    "app/src/test/java/io/qbase/freetube/player/CaptionsTest.kt",
+    "app/src/test/java/io/qbase/freetube/player/DashManifestTest.kt",
+    "app/src/test/java/io/qbase/freetube/player/PlaybackPlanTest.kt",
+    "docs/DESIGN.md",
+    "tools/ffmpeg/build.sh"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 314,
+    "cache_creation_tokens": 289794,
+    "cache_read_tokens": 33349328,
+    "output_tokens": 106976,
+    "api_call_count": 156
+  },
+  "redaction": {
+    "replacements": 48,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 47,
+      "key_context": 1,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
