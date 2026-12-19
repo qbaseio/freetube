@@ -1,0 +1,45 @@
+{
+  "cli_version": "0.14.1",
+  "checkpoint_id": "01MA696FWXCVG8RH2HZ7Y4G6BT",
+  "strategy": "manual-commit",
+  "branch": "feature/google-sign-in",
+  "checkpoints_count": 3,
+  "files_touched": [
+    "app/src/main/java/io/qbase/freetube/ui/account/AccountSection.kt",
+    "app/src/main/java/io/qbase/freetube/ui/screen/debug/ExtractorDebugScreen.kt",
+    "app/src/main/java/io/qbase/freetube/ui/screen/debug/ExtractorDebugViewModel.kt",
+    "app/src/main/java/io/qbase/freetube/ui/screen/library/LibraryScreen.kt",
+    "app/src/main/java/io/qbase/freetube/ui/screen/library/LibraryViewModel.kt",
+    "app/src/main/res/values/strings.xml"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 44,
+    "cache_creation_tokens": 23013,
+    "cache_read_tokens": 3149913,
+    "output_tokens": 13101,
+    "api_call_count": 22
+  },
+  "redaction": {
+    "replacements": 36,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 26,
+      "key_context": 10,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}

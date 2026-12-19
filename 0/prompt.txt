@@ -1,0 +1,9 @@
+record a webm video for google login flow an put it to directory tmp of this project
+
+---
+
+Relocate the google login here at You chip.
+
+---
+
+commit the changes
