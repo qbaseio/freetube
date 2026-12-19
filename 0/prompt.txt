@@ -1,0 +1,9 @@
+Verify if you get this error yourself. It seems happen when user do not login.
+
+---
+
+Could you add handling flow for youtube bot check? Currently user cann't do anything to prove that they're not bot
+
+---
+
+create a branch and commit change to it
