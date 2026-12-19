@@ -9,7 +9,8 @@ import java.io.IOException
 
 class PlaybackErrorsTest {
     private val all = listOf(
-        AppError.AgeRestricted, AppError.GeoBlocked, AppError.Unavailable(null), AppError.BotCheck,
+        AppError.AgeRestricted, AppError.GeoBlocked, AppError.Unavailable(null),
+        AppError.BotCheck(null), AppError.BotCheck("https://www.google.com/sorry/index?continue=https%3A%2F%2Fwww.youtube.com%2F&q=EgQ"),
         AppError.ExtractionBroken(null), AppError.Network, AppError.InvalidInput(""),
     )
 

@@ -31,11 +31,10 @@ class FreeTubeApp : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         extractor.init()
-        // In-app logs (DESIGN.md §15.1): read the app's logcat only while the setting is on.
+        // In-app logs (DESIGN.md §15.1): read the app's logcat only while the setting is on, from its recording level up.
         appScope.launch {
-            settingsRepository.settings.map { it.loggingEnabled }.distinctUntilChanged().collect { enabled ->
-                if (enabled) logCollector.start() else logCollector.stop()
-            }
+            settingsRepository.settings.map { it.loggingEnabled to it.loggingLevel }.distinctUntilChanged()
+                .collect { (enabled, level) -> if (enabled) logCollector.start(level) else logCollector.stop() }
         }
     }
 

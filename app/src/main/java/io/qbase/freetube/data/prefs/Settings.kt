@@ -1,5 +1,6 @@
 package io.qbase.freetube.data.prefs
 
+import io.qbase.freetube.core.logging.LogLevel
 import io.qbase.freetube.core.model.SegmentAction
 import io.qbase.freetube.core.model.SegmentCategory
 import io.qbase.freetube.core.model.SponsorBlockDefaults
@@ -32,6 +33,8 @@ data class Settings(
     val theme: ThemeMode = ThemeMode.SYSTEM,
     /** Records the app's logs and shows the Logging tab (DESIGN.md §15). */
     val loggingEnabled: Boolean = false,
+    /** Lines below this level aren't recorded (DESIGN.md §15.1). */
+    val loggingLevel: LogLevel = LogLevel.INFO,
 )
 
 enum class BackgroundMode {

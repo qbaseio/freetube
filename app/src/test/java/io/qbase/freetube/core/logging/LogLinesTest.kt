@@ -9,6 +9,14 @@ import org.junit.Test
 class LogLinesTest {
 
     @Test
+    fun logcatFiltersFromTheRecordingLevel() {
+        assertEquals(listOf("logcat", "-v", "threadtime", "-T", "5000", "*:W"), logcatArgs(LogLevel.WARN, 5000))
+        assertEquals("*:V", logcatArgs(LogLevel.VERBOSE, 1).last())
+        assertEquals("*:I", logcatArgs(LogLevel.INFO, 1).last())
+        assertEquals("*:F", logcatArgs(LogLevel.ASSERT, 1).last())
+    }
+
+    @Test
     fun parsesThreadtimeLine() {
         val e = parseLogcatLine("12-16 11:49:03.123  1234  1260 I FreeTube: Resolved abc: DASH H264 1080p")!!
         assertEquals("12-16 11:49:03.123", e.time)

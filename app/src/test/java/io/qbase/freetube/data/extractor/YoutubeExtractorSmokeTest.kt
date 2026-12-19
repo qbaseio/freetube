@@ -3,6 +3,7 @@ package io.qbase.freetube.data.extractor
 import io.qbase.freetube.core.model.Kiosk
 import io.qbase.freetube.core.model.ListItem
 import io.qbase.freetube.core.model.SearchFilter
+import io.qbase.freetube.core.network.BotCheckCookies
 import io.qbase.freetube.core.network.OkHttpNewPipeDownloader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
@@ -19,7 +20,7 @@ import java.util.Locale
  * A failure means YouTube changed something and NewPipeExtractor needs an update (DESIGN.md §11).
  */
 class YoutubeExtractorSmokeTest {
-    private val extractor = YoutubeExtractor(OkHttpNewPipeDownloader(OkHttpClient()), Dispatchers.IO)
+    private val extractor = YoutubeExtractor(OkHttpNewPipeDownloader(OkHttpClient(), BotCheckCookies()), Dispatchers.IO)
 
     @Before
     fun setUp() {

@@ -13,6 +13,7 @@ import javax.inject.Singleton
 @Singleton
 class OkHttpNewPipeDownloader @Inject constructor(
     private val client: OkHttpClient,
+    private val botCheckCookies: BotCheckCookies,
 ) : Downloader() {
 
     override fun execute(request: Request): Response {
@@ -35,10 +36,12 @@ class OkHttpNewPipeDownloader @Inject constructor(
                 }
             }
             .build()
+            .withBotCheckCookies()
 
         client.newCall(okRequest).execute().use { response ->
             if (response.code == HTTP_TOO_MANY_REQUESTS) {
-                throw ReCaptchaException("reCAPTCHA challenge requested", request.url())
+                // YouTube redirects to Google's challenge page, which answers 429: keep its URL to show it.
+                throw ReCaptchaException("reCAPTCHA challenge requested", BotCheck.challengeUrl(response.request.url.toString()))
             }
             return Response(
                 response.code,
@@ -48,6 +51,13 @@ class OkHttpNewPipeDownloader @Inject constructor(
                 response.request.url.toString(),
             )
         }
+    }
+
+    /** Adds a solved bot check's cookies to requests to YouTube (DESIGN.md §5.3). */
+    private fun okhttp3.Request.withBotCheckCookies(): okhttp3.Request {
+        val solved = botCheckCookies.value ?: return this
+        val cookies = BotCheck.cookieHeader(url.host, headers("Cookie").joinToString("; ").ifEmpty { null }, solved)
+        return if (cookies == null) this else newBuilder().header("Cookie", cookies).build()
     }
 
     private companion object {

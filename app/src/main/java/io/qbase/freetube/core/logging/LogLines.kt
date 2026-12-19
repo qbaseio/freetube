@@ -19,6 +19,14 @@ enum class LogLevel(val letter: Char) {
     }
 }
 
+/**
+ * The logcat command for the app's own log from [minLevel] up (DESIGN.md §15.1): `threadtime` format, the last
+ * [backlog] lines the device buffer holds first, then follow. The `*:<letter>` filterspec makes logcat drop lower
+ * lines itself, backlog included.
+ */
+fun logcatArgs(minLevel: LogLevel, backlog: Int): List<String> =
+    listOf("logcat", "-v", "threadtime", "-T", backlog.toString(), "*:${minLevel.letter}")
+
 /** One logcat line. [id] is given by [LogCollector], in arrival order; [time] is logcat's `MM-DD HH:MM:SS.mmm`. */
 data class LogEntry(
     val time: String,

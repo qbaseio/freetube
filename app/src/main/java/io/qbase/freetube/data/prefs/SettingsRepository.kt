@@ -50,6 +50,7 @@ class SettingsRepository @Inject constructor(
         val sponsorBlockServer = stringPreferencesKey("sponsorblock.server")
         val theme = stringPreferencesKey("ui.theme")
         val loggingEnabled = booleanPreferencesKey("debug.loggingEnabled")
+        val loggingLevel = stringPreferencesKey("debug.loggingLevel")
     }
 
     private fun Preferences.toSettings(): Settings {
@@ -75,6 +76,7 @@ class SettingsRepository @Inject constructor(
             sponsorBlockServer = this[Keys.sponsorBlockServer] ?: d.sponsorBlockServer,
             theme = enumOrDefault(this[Keys.theme], d.theme),
             loggingEnabled = this[Keys.loggingEnabled] ?: d.loggingEnabled,
+            loggingLevel = enumOrDefault(this[Keys.loggingLevel], d.loggingLevel),
         )
     }
 
@@ -99,6 +101,7 @@ class SettingsRepository @Inject constructor(
         this[Keys.sponsorBlockServer] = s.sponsorBlockServer
         this[Keys.theme] = s.theme.name
         this[Keys.loggingEnabled] = s.loggingEnabled
+        this[Keys.loggingLevel] = s.loggingLevel.name
     }
 
     private inline fun <reified E : Enum<E>> enumOrDefault(name: String?, default: E): E =

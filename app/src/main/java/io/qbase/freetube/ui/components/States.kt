@@ -39,6 +39,7 @@ fun ErrorState(error: AppError, onRetry: (() -> Unit)?, modifier: Modifier = Mod
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(error.message(), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.error)
+        if (onRetry != null) BotCheckButton(error, onSolved = onRetry)
         if (onRetry != null) OutlinedButton(onClick = onRetry) { Text(stringResource(R.string.action_retry)) }
     }
 }

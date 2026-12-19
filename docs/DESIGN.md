@@ -191,7 +191,16 @@ Map extractor exceptions to typed errors: `AgeRestricted`, `GeoBlocked`, `Unavai
 
 NewPipe throws `AgeRestrictedContentException` for only some of YouTube's age gates; others (for example `LOGIN_REQUIRED: "Sign in to confirm your age"`) arrive as a plain `ContentNotAvailableException`. `isAgeGate()` maps those to `AgeRestricted` by YouTube's English wording (the status alone also covers private videos). YouTube words the reason in the app's language, so in other languages these still show as unavailable.
 
-The player shows the same messages (M6). A video that fails to resolve in the service throws `ResolveException`, whose message carries the error kind as a code (`PlaybackErrors`): a `PlaybackException` reaches controllers as a bundle that keeps only its cause's class name and message, so the typed error can't travel otherwise.
+#### Bot checks
+
+YouTube's bot checks come in two kinds, and `BotCheck(captchaUrl)` tells them apart:
+
+- **reCAPTCHA** (`ReCaptchaException`, `captchaUrl` set). YouTube redirects a flagged request to Google's challenge page (`google.com/sorry/…`), which answers HTTP 429. `OkHttpNewPipeDownloader` throws with that page's URL, or with `https://www.youtube.com/` when the 429 didn't come from it (a flagged network gets redirected there too). Error states and the player show an **I'm not a bot** button. It opens `BotCheckActivity`, which shows the page in a WebView that uses the extractor's User-Agent. When the WebView leaves the challenge page, the activity keeps the `GOOGLE_ABUSE_EXEMPTION` cookie and the jar cookies that come with it, from the `google_abuse` query parameter or the cookie jar (`BotCheck.solvedCookies`). It then returns OK, and the caller retries. `BotCheckCookies` holds those cookies in memory only, and `OkHttpNewPipeDownloader` adds them to every request to a `youtube.com` host. A Cookie value that the extractor sets itself wins over them. The WebView's own cookies and storage are cleared when the activity finishes. The activity isn't exported, and it loads only an https challenge page or YouTube (`BotCheck.challengeUrl`).
+- **"Sign in to confirm you're not a bot"** (`SignInConfirmNotBotException`, `captchaUrl` null). Only a Google account gets past it, and the app has none (§1.2). The message suggests trying later or on another network. There is no button.
+
+The helpers in `BotCheck` are pure and unit-tested.
+
+The player shows the same messages (M6). A video that fails to resolve in the service throws `ResolveException`, whose message carries the error kind as a code (`PlaybackErrors`; a solvable bot check also carries its challenge URL): a `PlaybackException` reaches controllers as a bundle that keeps only its cause's class name and message, so the typed error can't travel otherwise.
 
 ---
 
@@ -583,6 +592,9 @@ The sleep timer lives in `PlaybackService`, so it fires with the screen off. Cho
   <intent-filter><action android:name="androidx.media3.session.MediaSessionService" /></intent-filter>
 </service>
 
+<!-- YouTube's reCAPTCHA bot check in a WebView (§5.3). -->
+<activity android:name=".ui.botcheck.BotCheckActivity" android:exported="false" />
+
 <service android:name=".download.DownloadJobService"
     android:permission="android.permission.BIND_JOB_SERVICE"
     android:exported="false" />
@@ -632,6 +644,7 @@ No storage permission goes in the manifest: access to the download folder is gra
 | `sponsorblock.server` | `https://sponsor.ajay.app` |
 | `ui.theme` | SYSTEM |
 | `debug.loggingEnabled` | false (M8: records the app's logs and shows the Logging tab, §15) |
+| `debug.loggingLevel` | INFO (lowest level recorded: lines below it aren't kept; §15.1) |
 
 ---
 
@@ -717,14 +730,15 @@ Decisions (resolved 2026-12-16):
 
 ## 15. In-app logs (M8)
 
-In-app logs let a user, or a developer with the phone but no adb, see why playback, extraction or a download failed. Logging is off by default. Settings → **Diagnostics** → *Record app logs* (`debug.loggingEnabled`, §10) turns it on. The switch's summary says that logs stay on the device unless the user shares them.
+In-app logs let a user, or a developer with the phone but no adb, see why playback, extraction or a download failed. Logging is off by default. Settings → **Diagnostics** → *Record app logs* (`debug.loggingEnabled`, §10) turns it on. The switch's summary says that logs stay on the device unless the user shares them. While it is on, a **Recording level** choice below it (`debug.loggingLevel`, default Info) sets the lowest level recorded: at Warning, only Warning, Error and Fatal lines are kept.
 
 ### 15.1 Capture
 
 - **Source: the app's own logcat.** logd gives an app its own UID's lines without `READ_LOGS`. `LogcatSource` runs `logcat -v threadtime -T 5000` (streaming, not `-d`) through `ProcessBuilder` on the injected `@IoDispatcher`. Behind the `LogSource` interface, tests use a fake. `-T` makes logcat first print the most recent lines the device buffer still holds for the app. So lines from before logging was turned on show up too, as does a crash from the previous run if the buffer hasn't dropped it yet.
+- **Recording level:** `logcatArgs(minLevel, backlog)` (pure, unit-tested) adds the filterspec `*:<letter>`, so logcat drops lower lines itself, backlog included. `LogCollector` also drops parsed lines below the level, so the rule holds for any `LogSource`. `start(level)` at a new level restarts reading: the buffer is emptied and logcat's backlog is read again at that level, so lowering it brings back lower lines the device buffer still holds.
 - **Parsing:** `parseLogcatLine()` (pure, unit-tested) turns a `threadtime` line (`MM-DD HH:MM:SS.mmm PID TID L TAG: message`) into `LogEntry(time, pid, tid, level, tag, message)`. Logcat prints each line of a multi-line message (such as a stack trace) with its own header, so there are no continuation lines. Lines that don't parse, such as logcat's `--------- beginning of …` banners, are dropped.
 - **Buffer:** `LogCollector` (`@Singleton`, `core/logging/`) keeps the last **5,000** entries in memory. It publishes them as a `StateFlow<List<LogEntry>>` in batches, at most every 250 ms, so a burst of lines doesn't recompose the screen once per line. Nothing is written to disk, except an export the user shares (§15.4).
-- **Lifecycle:** `FreeTubeApp` watches the setting from an app-wide coroutine and calls `start()` and `stop()`.
+- **Lifecycle:** `FreeTubeApp` watches both settings from an app-wide coroutine and calls `start(level)` and `stop()`.
   - Collection runs for as long as the process lives with the setting on, also with the screen off. The reader blocks on a pipe, so it holds no wake lock and costs nothing while nothing is logged.
   - `stop()` destroys the logcat process and empties the buffer. As with ffmpeg (§6.3), killing the process closes its pipe, so a read that throws after a stop counts as cancellation, not as an error.
   - **Clear** on the Logging tab only empties the buffer. New lines keep coming.
@@ -737,7 +751,7 @@ In-app logs let a user, or a developer with the phone but no adb, see why playba
   - NewPipe
   - crashes (`AndroidRuntime`)
   - system messages about the app's UID
-- **Player events:** while the setting is on, `PlaybackService` adds Media3's `EventLogger` to the player as an analytics listener, and removes it when the setting goes off. It logs state changes, track selections, load errors with their HTTP status, and decoder initialization. It is verbose, so it runs only while logging is on.
+- **Player events:** while the setting is on and the recording level is Debug or lower, `PlaybackService` adds Media3's `EventLogger` to the player as an analytics listener, and removes it otherwise. It logs at debug level, so at higher levels it would only produce lines that are dropped. It logs state changes, track selections, load errors with their HTTP status, and decoder initialization. It is verbose, so it runs only while logging is on.
 - **`FreeTube` lines at key points**, through the same `java.util.logging` logger as §5.3. This keeps `DownloadEngine` free of Android calls and works in JVM tests. These lines are written whether or not the setting is on, so `adb logcat -s FreeTube` shows them too:
   - the `PlaybackPlan` chosen for a video: kind, codec family, heights and audio track
   - each playback error with its error code and HTTP status, each re-resolve after a 403 (`ForbiddenRetries`), and each queue item skipped because it can't be resolved
@@ -758,7 +772,7 @@ In-app logs let a user, or a developer with the phone but no adb, see why playba
   - The selection lives in the ViewModel, keyed by line id. Lines that leave the buffer or the filter drop out of it.
 - The top bar has:
   - **Select lines** (see above)
-  - a **minimum level** (Verbose, Debug, Info, Warn, Error; default Debug)
+  - a **minimum level** (Verbose, Debug, Info, Warn, Error; default Debug). It only filters what is shown; lines below the recording level (§15.1) were never kept
   - a **search** box, matching tag or message, case-insensitive
   - **Clear**
   - **Share**

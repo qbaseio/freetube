@@ -59,6 +59,7 @@ import io.qbase.freetube.core.model.PlannedSegment
 import io.qbase.freetube.core.model.SegmentAction
 import io.qbase.freetube.player.PlaybackErrors
 import io.qbase.freetube.player.SleepTimer
+import io.qbase.freetube.ui.components.BotCheckButton
 import io.qbase.freetube.ui.components.message
 import kotlinx.coroutines.delay
 
@@ -304,6 +305,7 @@ private fun PlayerError(error: PlaybackException, onRetry: () -> Unit) {
             color = Color.White,
             textAlign = TextAlign.Center,
         )
+        BotCheckButton(appError, onSolved = onRetry)
         OutlinedButton(onClick = onRetry) { Text(stringResource(R.string.action_retry), color = Color.White) }
     }
 }
