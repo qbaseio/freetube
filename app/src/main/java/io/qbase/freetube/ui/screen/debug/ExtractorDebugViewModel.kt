@@ -33,7 +33,7 @@ data class ExtractorDebugUiState(
 class ExtractorDebugViewModel @Inject constructor(
     private val videoRepository: VideoRepository,
     private val signedInProbe: SignedInProbe,
-    private val accountStore: AccountStore,
+    accountStore: AccountStore,
 ) : ViewModel() {
 
     val account: StateFlow<AccountState> = accountStore.state
@@ -65,9 +65,5 @@ class ExtractorDebugViewModel @Inject constructor(
             val lines = signedInProbe.probe(id)
             _state.update { it.copy(probing = false, probe = lines) }
         }
-    }
-
-    fun signOut() {
-        viewModelScope.launch { accountStore.signOut() }
     }
 }

@@ -190,8 +190,6 @@
     <string name="debug_extractor_input_label">Video ID or URL</string>
     <string name="debug_extractor_resolve">Resolve</string>
     <string name="debug_signed_in_account">Account: %1$s</string>
-    <string name="debug_sign_in">Sign in</string>
-    <string name="debug_sign_out">Sign out</string>
     <string name="debug_signed_in_probe">Probe</string>
 
     <!-- Errors -->
@@ -203,6 +201,15 @@
     <string name="action_verify_not_bot">I\'m not a bot</string>
     <string name="bot_check_title">Confirm you\'re not a bot</string>
     <string name="sign_in_title">Sign in to YouTube</string>
+    <string name="sign_in_warning_title">Sign in with a Google account?</string>
+    <string name="sign_in_warning_text">Google may suspend accounts it sees used in third-party apps such as FreeTube. Use a secondary account, not your main one.\n\nYour login is stored encrypted on this device only and is never backed up. FreeTube sends it to YouTube only when YouTube refuses a video without it. Search, subscriptions and history stay on your device.</string>
+    <string name="account_title">YouTube account</string>
+    <string name="account_signed_out">Optional. Used only when YouTube asks you to sign in to confirm you\'re not a bot.</string>
+    <string name="account_signed_in">Signed in. Used only when YouTube asks you to sign in to confirm you\'re not a bot.</string>
+    <string name="account_expired">Your sign-in expired. Sign in again to get past YouTube\'s bot check.</string>
+    <string name="action_sign_in">Sign in</string>
+    <string name="action_sign_out">Sign out</string>
+    <string name="action_continue">Continue</string>
     <string name="error_extraction_broken">YouTube changed something. An app update is needed.</string>
     <string name="error_network">Network error. Check your connection.</string>
     <string name="error_invalid_input">That is not a YouTube video ID or URL.</string>

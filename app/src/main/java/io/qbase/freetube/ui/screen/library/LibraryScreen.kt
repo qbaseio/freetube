@@ -39,6 +39,7 @@ import io.qbase.freetube.R
 import io.qbase.freetube.core.model.HistoryEntry
 import io.qbase.freetube.core.model.LocalPlaylist
 import io.qbase.freetube.core.model.Subscription
+import io.qbase.freetube.ui.account.YoutubeAccountRow
 import io.qbase.freetube.ui.components.Avatar
 import io.qbase.freetube.ui.components.BrowseActions
 import io.qbase.freetube.ui.components.FullScreenLoading
@@ -47,7 +48,7 @@ import io.qbase.freetube.ui.components.VideoThumbnail
 import io.qbase.freetube.ui.components.videoCountText
 import io.qbase.freetube.ui.library.PlaylistNameDialog
 
-/** Library tab: recent history, subscriptions and local playlists. */
+/** Library tab: the optional YouTube account, recent history, subscriptions and local playlists. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LibraryScreen(
@@ -59,6 +60,7 @@ fun LibraryScreen(
     viewModel: LibraryViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val account by viewModel.account.collectAsStateWithLifecycle()
     var creating by rememberSaveable { mutableStateOf(false) }
     if (creating) {
         PlaylistNameDialog(
@@ -90,6 +92,7 @@ fun LibraryScreen(
         val seeAll = stringResource(R.string.action_see_all)
         val newPlaylist = stringResource(R.string.action_new_playlist)
         LazyColumn(Modifier.padding(padding), contentPadding = PaddingValues(bottom = 16.dp)) {
+            item(key = "account") { YoutubeAccountRow(account, onSignOut = viewModel::signOut) }
             item(key = "history-header") {
                 SectionHeader(historyTitle, seeAll.takeIf { state.recentHistory.isNotEmpty() }, onOpenHistory)
             }

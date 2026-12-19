@@ -1,6 +1,5 @@
 package io.qbase.freetube.ui.screen.debug
 
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -41,7 +40,6 @@ import io.qbase.freetube.core.account.AccountState
 import io.qbase.freetube.core.model.AudioStream
 import io.qbase.freetube.core.model.VideoDetail
 import io.qbase.freetube.core.model.VideoStream
-import io.qbase.freetube.ui.account.SignInActivity
 import io.qbase.freetube.ui.components.message
 
 /** Debug-only screen: resolve a video id or URL through NewPipeExtractor and list its streams (M0 exit criterion). */
@@ -52,14 +50,11 @@ fun ExtractorDebugScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val account by viewModel.account.collectAsStateWithLifecycle()
-    val signIn = rememberLauncherForActivityResult(SignInActivity.Contract()) {}
     ExtractorDebugContent(
         state = state,
         account = account,
         onInputChange = viewModel::onInputChange,
         onResolve = viewModel::resolve,
-        onSignIn = { signIn.launch(Unit) },
-        onSignOut = viewModel::signOut,
         onProbe = viewModel::probe,
         onBack = onBack,
     )
@@ -72,8 +67,6 @@ private fun ExtractorDebugContent(
     account: AccountState,
     onInputChange: (String) -> Unit,
     onResolve: () -> Unit,
-    onSignIn: () -> Unit,
-    onSignOut: () -> Unit,
     onProbe: () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -111,15 +104,10 @@ private fun ExtractorDebugContent(
                     }
                 }
             }
-            // Temporary signed-in probe (plan step 0 of the sign-in fallback).
+            // Temporary signed-in probe (plan step 0 of the sign-in fallback). Sign in from the You tab.
             item {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(accountText, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                    if (account == AccountState.SignedIn) {
-                        OutlinedButton(onClick = onSignOut) { Text(stringResource(R.string.debug_sign_out)) }
-                    } else {
-                        OutlinedButton(onClick = onSignIn) { Text(stringResource(R.string.debug_sign_in)) }
-                    }
                     OutlinedButton(onClick = onProbe, enabled = !state.probing && state.input.isNotBlank()) {
                         Text(stringResource(R.string.debug_signed_in_probe))
                     }

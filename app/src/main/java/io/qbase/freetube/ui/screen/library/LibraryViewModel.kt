@@ -3,6 +3,8 @@ package io.qbase.freetube.ui.screen.library
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import io.qbase.freetube.core.account.AccountState
+import io.qbase.freetube.core.account.AccountStore
 import io.qbase.freetube.core.model.HistoryEntry
 import io.qbase.freetube.core.model.LocalPlaylist
 import io.qbase.freetube.core.model.Subscription
@@ -28,7 +30,11 @@ class LibraryViewModel @Inject constructor(
     subscriptions: SubscriptionRepository,
     history: HistoryRepository,
     private val playlists: LocalPlaylistRepository,
+    private val accountStore: AccountStore,
 ) : ViewModel() {
+
+    /** The optional YouTube login (DESIGN.md §5.3). */
+    val account: StateFlow<AccountState> = accountStore.state
 
     val state: StateFlow<LibraryUiState> = combine(
         subscriptions.observeAll(),
@@ -39,6 +45,10 @@ class LibraryViewModel @Inject constructor(
 
     fun createPlaylist(name: String) {
         viewModelScope.launch { playlists.create(name) }
+    }
+
+    fun signOut() {
+        viewModelScope.launch { accountStore.signOut() }
     }
 
     private companion object {
