@@ -1,0 +1,41 @@
+Verify if you get this error yourself. It seems happen when user do not login.
+
+---
+
+Could you add handling flow for youtube bot check? Currently user cann't do anything to prove that they're not bot
+
+---
+
+create a branch and commit change to it
+
+---
+
+update FreeTube  "Record app logs" to set for log level filtering. i.e if user set the log level to WARN, only logs with higher critical levels as ERROR should be recorded.
+
+---
+
+<task-notification>
+<task-id>buhwx72vc</task-id>
+<tool-use-id>toolu_01DH3ULs51BphiFyJak15cf5</tool-use-id>
+<output-file>/tmp/claude-1000/-home-claude-projects-et-freetube/5d69efad-579d-4ecb-986d-74dedd397261/tasks/buhwx72vc.output</output-file>
+<status>completed</status>
+<summary>Background command "Start headless api37 emulator" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+commit change to feature/bot-check-captcha branch
+
+---
+
+file tmp/logs.txt is the recorded get while running the app. Reproduce and check whether errors are actual bugs.
+
+---
+
+<task-notification>
+<task-id>bb144zlpt</task-id>
+<tool-use-id>toolu_01Syb6Wak9jT45cRuzX8GAfH</tool-use-id>
+<output-file>/tmp/claude-1000/-home-claude-projects-et-freetube/5d69efad-579d-4ecb-986d-74dedd397261/tasks/bb144zlpt.output</output-file>
+<status>completed</status>
+<summary>Background command "Start emulator with hardware decoders enabled" completed (exit code 0)</summary>
+</task-notification>
