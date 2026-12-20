@@ -1,0 +1,9 @@
+push it
+
+---
+
+analyze tmp/logs.txt for any futher bugs
+
+---
+
+yes, fix the offline artwork
