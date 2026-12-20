@@ -22,6 +22,8 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.util.EventLogger
 import androidx.media3.session.MediaSession
+import androidx.media3.session.CacheBitmapLoader
+import coil3.SingletonImageLoader
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionError
@@ -115,6 +117,8 @@ class PlaybackService : MediaSessionService() {
 
         session = MediaSession.Builder(this, player)
             .setCallback(sessionCallback)
+            // Artwork through Coil's cache, so downloaded files keep theirs offline; cached per Uri as by default.
+            .setBitmapLoader(CacheBitmapLoader(CoilBitmapLoader(this, SingletonImageLoader.get(this), scope)))
             .setSessionActivity(
                 PendingIntent.getActivity(
                     this,
