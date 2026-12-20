@@ -12,6 +12,8 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import java.util.Locale
+import androidx.media3.common.Tracks
 import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
@@ -72,6 +74,8 @@ class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
     private lateinit var player: ExoPlayer
     private var settings = Settings()
+    /** Whether the current item's captions were set from the settings yet (see [applyCaptions]). */
+    private var captionsApplied = false
 
     /** Re-resolving after HTTP 403s, without looping on an item whose fresh URLs fail too. */
     private val forbiddenRetries = ForbiddenRetries()
@@ -225,6 +229,7 @@ class PlaybackService : MediaSessionService() {
             skipper.reload()
             // Queued items are resolved only now, so their plan isn't known yet: reset quality for every item.
             applyDefaultQuality()
+            captionsApplied = false
             val previous = historyItem
             historyItem = mediaItem
             if (previous != null && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
@@ -233,6 +238,8 @@ class PlaybackService : MediaSessionService() {
             }
             continuePlaylist()
         }
+
+        override fun onTracksChanged(tracks: Tracks) = applyCaptions(tracks)
 
         override fun onPlaylistMetadataChanged(mediaMetadata: MediaMetadata) {
             playlistPages = null
@@ -437,6 +444,30 @@ class PlaybackService : MediaSessionService() {
             .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
             .setMaxVideoSize(Int.MAX_VALUE, resolver.targetHeight(settings))
             .build()
+    }
+
+    /**
+     * Captions (DESIGN.md §16): once the item's tracks are known, show the remembered language if captions are on,
+     * or turn them off. Here and not in the UI, so every item gets the same rule, also one that starts with the
+     * screen off. Later choices come from the controllers. When the item's tracks are rebuilt (re-resolved after a
+     * 403), the override points to tracks that are gone: the same track is selected again in the new ones.
+     */
+    private fun applyCaptions(tracks: Tracks) {
+        val captions = tracks.captionTracks()
+        if (captions.isEmpty()) return
+        val params = player.trackSelectionParameters
+        val stillSelected = params.selectedCaption(captions) != null
+        if (captionsApplied && (stillSelected || params.selectedCaptionId() == null)) return
+        val choice = if (captionsApplied) {
+            captions.firstOrNull { it.choice.id == params.selectedCaptionId() }
+        } else if (settings.captionsEnabled) {
+            pickCaptionTrack(captions.map { it.choice }, settings.captionLanguage, Locale.getDefault().toLanguageTag())
+                ?.let { picked -> captions.first { it.choice == picked } }
+        } else {
+            null
+        }
+        captionsApplied = true
+        player.trackSelectionParameters = params.withCaption(choice)
     }
 
     /**

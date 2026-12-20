@@ -239,7 +239,8 @@ When the user taps **Download**, a bottom sheet offers:
   - *Original* (no re-encode): M4A/AAC ~128 kbps or WebM/Opus ~50/70/160 kbps, whatever the source offers. Fast, lossless.
   - *Converted*: MP3 (128/192/256/320 kbps), AAC/M4A (96/128/192/256 kbps), Opus (64/96/128/160 kbps). Transcoded by ffmpeg. The UI notes that upsampling above the source bitrate does not add quality.
 - **Save to** (M9): the download playlist the file goes into, an existing one or a new one. Since M10 a playlist is required (§6.8).
-- Options: embed thumbnail as cover art (audio), embed metadata (title, artist=channel, date), save subtitles (v1.1).
+- **Captions** (M11, video only): one of the video's caption tracks to embed, or None (§16.4). Preselected: the track the player would show while captions are on, else None.
+- Options: embed thumbnail as cover art (audio), embed metadata (title, artist=channel, date).
 - **Defaults** (M6): the sheet lists first, labelled *Default*, the video option the Settings defaults pick (`defaultVideoOption`: the highest height up to `download.defaultVideoHeight`, in `download.preferredVideoCodec` if that height has it, else the most compatible codec; the smallest option if all are taller) and the audio option in `download.defaultAudioFormat` (else the original M4A).
 
 ### 6.3 Shipping ffmpeg
@@ -249,10 +250,10 @@ FFmpegKit, the common Android wrapper, was **retired in 2025** and its prebuilt 
 1. **Build ffmpeg ourselves** with the NDK for `arm64-v8a` and `x86_64` (emulator): `tools/ffmpeg/build.sh` (`ABIS=x86_64 tools/ffmpeg/build.sh` for one ABI).
    - Pinned versions with SHA-256 checks: **ffmpeg 9.1**, **LAME 3.100**, **Opus 1.6.1**, built with **NDK r30** (`30.0.16248370`) for API 37. ffmpeg's tarball must also carry a valid signature from the FFmpeg release signing key (fingerprint `FCF986EA15E6E293A5644F10B4322F04D67658D8`), checked with `gpg` in a throwaway keyring. Sources and intermediates go to `tools/ffmpeg/build/` (git-ignored).
    - Minimal configure: `--disable-everything` plus only what the pipeline uses:
-     - demuxers mov, matroska, mp3, aac, ogg, flac, wav and image (jpeg, png, webp);
+     - demuxers mov, matroska, mp3, aac, ogg, flac, wav, image (jpeg, png, webp) and webvtt (captions, M11);
      - muxers mp4, ipod (m4a), mov, matroska, webm, mp3, ogg, opus, adts, flac;
-     - audio decoders (aac, mp3, opus, vorbis, flac) and the image decoders needed to probe cover art;
-     - encoders `libmp3lame`, native `aac` and `libopus`;
+     - audio decoders (aac, mp3, opus, vorbis, flac), the image decoders needed to probe cover art, and `webvtt`;
+     - encoders `libmp3lame`, native `aac` and `libopus`, plus the subtitle encoders `movtext` (MP4's `mov_text`; configure spells it without the underscore) and `webvtt`;
      - the matching parsers, the bitstream filters `aac_adtstoasc`, `vp9_superframe`, `extract_extradata` and `av1_frame_split`, the filters `aresample`/`aformat`, and the protocols `file` and `pipe` only.
      No network, no swscale, no avdevice, no ffprobe.
    - Result: a 4.2 MB (arm64) or 4.9 MB (x86_64) static, stripped, position-independent executable that depends only on the system `libc` and `libm`.
@@ -297,12 +298,13 @@ Enqueue (UI) ─► DownloadRepository.enqueue: insert(QUEUED) ─► DownloadSc
 DownloadJobService.onStartJob ─► waits for a free slot ─► DownloadEngine.run(id)
   1. Resolve   : fetch fresh stream info (URLs expire); planDownload(streams, spec) picks the streams
   2. Fetch     : ChunkedHttpDownloader → cache/dl/<id>/video-<itag>.part, audio-<itag>.part
+                 (+ captions.vtt when the spec names a caption track, best effort, §16.4)
                  • HTTP Range requests in 10 MB chunks (avoids throttling of large single requests)
                  • video and audio in parallel; resumable: the part file's length is the offset
                  • 403/410 → re-resolve the URLs once, then continue from the offset
                  • 5xx/429 and dropped connections: a few retries with fresh connections
   3. Process   : FfmpegRunner → cache/dl/<id>/output.<ext>, then an `output.done` marker
-                 • mux:  -c copy, container from the codecs (MP4 / WebM / MKV, §6.3)
+                 • mux:  -c copy, container from the codecs (MP4 / WebM / MKV, §6.3); captions as mov_text (MP4) or WebVTT
                  • audio original: -c copy into M4A or Opus
                  • audio convert:  libmp3lame / aac / libopus at the chosen bitrate, cover art if the format can carry it
   4. Export    : copy the output into the user's folder (§6.7) through DocumentFile.createFile +
@@ -631,6 +633,8 @@ No storage permission goes in the manifest: access to the download folder is gra
 | `playback.backgroundMode` | AUDIO_ONLY (disable video track when not visible); KEEP_VIDEO keeps loading video with the screen off |
 | `playback.keepPlayingOnTaskRemoved` | true |
 | `playback.autoplayRelated` | false |
+| `playback.captionsEnabled` | false (M11: captions on for every video, toggled by the CC button, §16.3) |
+| `playback.captionLanguage` | unset = the device language (M11: the language last picked in the Captions menu) |
 | `download.folderUri` | unset (the grant flow runs on first download). Since M10 always the tree Uri of `Download/FreeTube` (§6.7) |
 | `download.defaultVideoHeight` | 1080 |
 | `download.preferredVideoCodec` | H264 (max compatibility) |
@@ -673,6 +677,7 @@ No storage permission goes in the manifest: access to the download folder is gra
 | M8 ✅ | In-app logs (§15): *Record app logs* setting, `LogCollector`, `EventLogger` in the player, Logging tab, share as a file | With logging on, the Logging tab shows a playing video's `EventLogger` lines and the `FreeTube` line behind a failed video; filtering by level and text works; a shared file opens in another app, with stream URLs redacted; turning logging off hides the tab and stops the logcat process. Checked on an R8 release build too. Done 2026-12-17 on the Android 17 emulator, debug and R8 release builds: turning logging on added the Logging tab and started a `logcat` child process; playing a video showed its `FreeTube` resolve line and `EventLogger` lines through to `ENDED`; level and text filters narrowed the list; Share opened the share sheet with the exported file (header plus lines); a link opened from the Logging tab opened in Home; turning logging off hid the tab and ended the `logcat` process. Redaction is covered by unit tests (no stream URL was logged in these runs). |
 | M9 ✅ | Download playlists (§6.8): **Save to** in the download sheet, one folder per playlist, a folder scan merged with Room, playlist pages with Play all / Shuffle, rename, move and delete | A download into a new playlist creates `<folder>/<name>/` holding the file. The tab lists the playlists, including pre-M9 `Video/`/`Audio/` folders and a file copied in with a file manager. Play all plays a playlist in natural order with the screen off. Rename, move and delete work and survive a rescan and an app restart. The Room v4 migration passes `MigrationTest`. Done 2026-12-17 on the Android 17 emulator, debug build: granting the M4-era `Download/FreeTube` listed its `Audio/` and `Video/` folders as playlists; a folder made with `adb` (a file manager's stand-in) showed its 3 media files in natural order (#1, #2, #10) and ignored a `.txt`; Play all queued them in that order and kept playing with the screen asleep; an MP3 into the new playlist "Zoo clips" created that folder, with `downloads.playlist` set (database version 4); the sheet warned "already in this playlist" and preselected the last playlist; rename (the row followed its file into the renamed folder), move to another playlist, delete file and delete playlist all changed the folder tree; a loose file showed as Unsorted, last; all of it held after a force-stop and restart; files without a video id were not recorded in history. `MigrationTest` (1→4, 2→4, 3→4) passes on the emulator. |
 | M10 ✅ | Fixed download folder (§6.7): downloads only to `Download/FreeTube/<playlist>`. The app creates the folder and opens the picker in it, refuses any other folder, and requires a playlist for every download | A fresh install grants `Download/FreeTube` with *Use this folder* + *Allow*. Picking another folder is refused. An install set to another folder is asked to grant `Download/FreeTube`, and its old files stay playable under Earlier folder. Every new download lands in `Download/FreeTube/<playlist>/`. A playlist with unfinished downloads can't be deleted. Done 2026-12-17 on the Android 17 emulator, debug build, upgrading an M9 install set to `Download/Old`: the Downloads tab said "No access to Download/FreeTube" and listed the old file under Earlier folder, which still played; Grant access created the missing `Download/FreeTube` with the file API (the fallback wasn't needed) and opened the picker inside it; picking `Download/Old` was refused with the explanation; *Use this folder* + *Allow* then granted it. The sheet's options stayed disabled until a playlist was chosen, and with no playlists the row opened New playlist directly; the download landed in `Download/FreeTube/Zoo/`. Deleting Zoo while a download into it waited for the network was refused, and went through after that download was canceled. Settings shows the fixed path. |
+| M11 ✅ | Captions (§16): CC button and Captions menu in the player, remembered across videos; one track embedded in video downloads | CC turns captions on and off; the gear's Captions menu lists people-made and auto-generated tracks; the choice holds on the next video and after a restart, with the screen off and in full screen; a video download embeds the chosen track, which plays offline. Done 2026-12-19 on the Android 17 emulator, debug and R8 release builds: a TED talk resolved 41 tracks; CC showed "Captions on: English" and the text moved above the controls while they showed; the menu listed the languages by name in the app's language, auto-generated ones marked; English (auto-generated) rendered as roll-up lines; full screen kept clear of the system bars; after reinstalling the debug build, after a force-stop of the release build and on another video, captions came back on by themselves; a 720p H.264 download with English (auto-generated) carried a `mov_text` track tagged `eng` without the roll-up repeats (ffprobe), and played offline with captions on; playback continued with the screen off. WebM and MKV muxing with WebVTT checked on the device's ffmpeg. |
 
 ---
 
@@ -689,6 +694,7 @@ No storage permission goes in the manifest: access to the download folder is gra
 | User revokes folder access | Check the grant before each export; keep the file in cache and ask the user to grant `Download/FreeTube` again (§6.7). |
 | A phone maker's build refuses to let apps create `Download/FreeTube` | The grant flow falls back to the picker at `Download/` and asks the user to create the folder with *New folder* (§6.7 point 1). |
 | Scanning large playlist folders is slow on some documents providers (SD cards, cloud) | One `DocumentsContract` child query per folder with only the needed columns, results cached in memory, and rescans only on resume, completion and app changes (§6.8). |
+| YouTube starts requiring a PO token for caption (timedtext) URLs | `YoutubeExtractorSmokeTest` downloads a people-made and an auto-generated track; a caption track that fails to load ends the text track (side-loaded) or is left out of a download, never failing playback or the download. |
 | Logs reveal what the user watched, or stream URLs that carry their IP address | Logging is off by default and logs stay in memory; nothing leaves the device unless the user shares it. The app's own log lines never include stream URLs, and an export redacts the stream URLs that library messages contain (§15.4). |
 
 Decisions (resolved 2026-12-16):
@@ -784,4 +790,38 @@ In-app logs let a user, or a developer with the phone but no adb, see why playba
 - **Share** writes the selected lines (in selection mode) or else the lines the current filter shows to `cache/logs/freetube-logs-<yyyyMMdd-HHmmss>.txt`, deleting older exports first. It sends the file with `ACTION_SEND` (`text/plain`) through `FileProvider` (`${applicationId}.fileprovider`, path `logs/` in the cache, §9), with a read grant.
   - The file starts with a header: app version, Android version and device model.
   - The logs go as a file, not `EXTRA_TEXT`, because 5,000 lines exceed the binder transaction limit.
-- **Redaction:** library messages (Media3, OkHttp) can contain stream URLs. These carry the device's IP address and must not be persisted (CLAUDE.md). `redactStreamUrls()` (pure, unit-tested) replaces the path and query of every `*.googlevideo.com` URL in an export or a copy with `…`. App log lines that carry a foreign exception's message go through it too. The screen shows lines unredacted, since they stay in memory.
+- **Redaction:** library messages (Media3, OkHttp) can contain stream URLs. These carry the device's IP address and must not be persisted (CLAUDE.md). `redactStreamUrls()` (pure, unit-tested) replaces the path and query of every `*.googlevideo.com` URL, and the query of caption URLs (`youtube.com/api/timedtext`, signed, §16), in an export or a copy with `…`. App log lines that carry a foreign exception's message go through it too. The screen shows lines unredacted, since they stay in memory.
+
+---
+
+## 16. Captions (M11)
+
+YouTube-style captions in the player: a **CC** button in the top bar, a **Captions** page in the gear sheet, and the choice remembered for the next videos. Video downloads can embed one track.
+
+### 16.1 Tracks
+
+- NewPipe lists each video's caption tracks (`StreamInfo.subtitles`), people-made and auto-generated ("asr"). Since v0.27 it lists them only as TTML, but YouTube's timedtext URL serves WebVTT with `fmt=vtt`; `fmt` isn't one of the signed parameters. `vttCaptions` (pure, unit-tested, in `StreamInfoMapper`) rewrites the URL and keeps one track per language and kind as `CaptionTrack` (`StreamSet.captions`).
+- Caption URLs expire with the stream URLs and are signed: never persist or log them (`redactStreamUrls` covers them, §15.4). They need no PO token today; `YoutubeExtractorSmokeTest` checks that (§13).
+
+### 16.2 Playback
+
+- `planPlayback` puts the tracks in the `Dash`, `AudioOnly` and `Progressive` plans (live plans have none).
+- DASH plans carry them in the self-written manifest (`buildDashManifest`): one text adaptation set per track, `mimeType="text/vtt"`, `lang`, a `Label` with the language's name, a subtitle `Role`, and a single `BaseURL` (no segment index). ExoPlayer fetches the file only while the track is selected.
+- Progressive plans side-load them: `FreeTubeMediaSourceFactory` merges a `SingleSampleMediaSource` per track (`MergingMediaSource`), with load errors treated as the end of the text track.
+- A track's `Format.id` is `Captions.trackId`: `cc:<lang>` for people-made, `asr:<lang>` for auto-generated tracks. It is the only place the kind is carried. Downloaded files' own text tracks have other ids and count as people-made.
+
+### 16.3 Selection and the player UI
+
+- **Which track** (`pickCaptionTrack`, pure, unit-tested): the remembered language (`playback.captionLanguage`), then the device language; within a language a people-made track before an auto-generated one, an exact tag before a primary-subtag match (`en` matches `en-GB`). Otherwise the first people-made track. Auto-generated tracks in another language aren't picked: they are usually the video's spoken language.
+- **`PlaybackService`** applies it once each item's tracks are known (`applyCaptions` on `onTracksChanged`): with `playback.captionsEnabled` on it sets a text `TrackSelectionOverride`, otherwise it disables the text track type. So every item, also one that starts with the screen off, follows the same rule. When an item's tracks are rebuilt (re-resolved after a 403), the override points to tracks that are gone, and the service selects the track with the same id in the new ones.
+- **CC button** (`PlayerControls`, filled while on, hidden when the item has no tracks): turns captions off, or on with the track `pickCaptionTrack` gives (any track if none fits: the user asked for captions). It saves `captionsEnabled` and shows "Captions on: English" / "Captions off" over the player for 2 s.
+- **Gear → Captions**: Off and every track, by language name in the app's language ("Arabic", not NewPipe's native "العربية"), auto-generated ones marked "(auto-generated)". A choice also saves its language.
+- The UI changes the live selection on its `MediaController` (`withCaption`); the service reads the settings only for the next item.
+- **Rendering** (`CaptionOverlay`): the cues from `Player.currentCues` (through `PlayerObservation`), centred near the bottom, above the controls' bottom row while those show. Cue positions are ignored, as YouTube's auto-generated tracks place every cue at the left edge. Text is 5.33 % of the player's height. The style follows Android's caption preferences (colours, edge, typeface, size) when the user turned them on, else white on 75 % black.
+
+### 16.4 Downloads
+
+- `DownloadSpec.Video` stores `captionLanguage` and `captionAuto` (JSON defaults, so older rows still parse). `planDownload` puts the track in `DownloadPlan.Mux.caption`: the same language and kind, else the same language in the other kind; none if the language is gone (logged, not a failure).
+- `DownloadEngine` fetches it to `captions.vtt`, best effort like the cover. Auto-generated tracks go through `cleanAutoCaptionVtt` (pure, unit-tested): YouTube draws them as roll-up captions, so each cue repeats the previous line, words carry inline timing tags and 10 ms cues bridge the lines; other players would show every line twice.
+- `FfmpegCommands.mux` maps it as the third input: `mov_text` in MP4, WebVTT in WebM and MKV, with the ISO 639-2 language (`iso639Language`) and the language's name as title.
+- A downloaded file's caption track plays offline like any other: the CC button and the remembered setting apply to it.

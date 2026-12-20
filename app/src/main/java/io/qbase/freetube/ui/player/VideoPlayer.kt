@@ -58,7 +58,13 @@ import io.qbase.freetube.R
 import io.qbase.freetube.core.model.Chapter
 import io.qbase.freetube.core.model.PlannedSegment
 import io.qbase.freetube.core.model.SegmentAction
+import io.qbase.freetube.player.CaptionTrackRef
 import io.qbase.freetube.player.PlaybackErrors
+import io.qbase.freetube.player.captionTracks
+import io.qbase.freetube.player.pickCaptionTrack
+import io.qbase.freetube.player.selectedCaption
+import io.qbase.freetube.player.withCaption
+import java.util.Locale
 import io.qbase.freetube.player.SleepTimer
 import io.qbase.freetube.ui.components.BotCheckButton
 import io.qbase.freetube.ui.components.message
@@ -66,12 +72,17 @@ import kotlinx.coroutines.delay
 
 private const val CONTROLS_TIMEOUT_MS = 3_000L
 
+private const val CAPTION_TOAST_MS = 2_000L
+
+/** The CC button's confirmation: the track turned on, or null for off. */
+private class CaptionToast(val track: CaptionTrackRef?)
+
 /** How long after the last double-tap seek its indicator stays, and further single taps on that side keep seeking. */
 private const val SEEK_WINDOW_MS = 700L
 
 /**
  * Video surface with YouTube-style controls: tap to show them, double-tap a side to seek 10 s, a thin seek bar on the
- * bottom edge and a gear sheet for quality, speed and the sleep timer.
+ * bottom edge, a CC button and a gear sheet for quality, speed, captions and the sleep timer.
  * [player] is the app's MediaController; the surface attaches to the service's ExoPlayer through it.
  */
 @Composable
@@ -96,8 +107,38 @@ fun VideoPlayer(
     segments: List<PlannedSegment> = emptyList(),
     /** The video's chapters: the current one is named next to the time. */
     chapters: List<Chapter> = emptyList(),
+    /** The caption language the user last chose (DESIGN.md §16); null for the device language. */
+    captionLanguage: String? = null,
+    /** Remembers captions on or off, and the language when it isn't null, for the next videos. */
+    onCaptionPreference: (enabled: Boolean, language: String?) -> Unit = { _, _ -> },
 ) {
     val observation = rememberPlayerObservation(player)
+    val captions = remember(observation.tracks) { sortedForMenu(observation.tracks.captionTracks()) }
+    val selectedCaption = observation.trackParameters.selectedCaption(captions)
+    // "Captions on: English" / "Captions off" for a moment after the CC button, as in YouTube.
+    var captionToast by remember { mutableStateOf<CaptionToast?>(null) }
+    LaunchedEffect(captionToast) {
+        if (captionToast != null) {
+            delay(CAPTION_TOAST_MS)
+            captionToast = null
+        }
+    }
+    fun showCaption(track: CaptionTrackRef?, rememberLanguage: Boolean) {
+        player.trackSelectionParameters = player.trackSelectionParameters.withCaption(track)
+        onCaptionPreference(track != null, if (rememberLanguage) track?.choice?.language else null)
+    }
+    val toggleCaptions = {
+        val next = if (selectedCaption != null) {
+            null
+        } else {
+            // The remembered language as the service picks it; failing that, any track: the user asked for captions.
+            pickCaptionTrack(captions.map { it.choice }, captionLanguage, Locale.getDefault().toLanguageTag())
+                ?.let { picked -> captions.first { it.choice == picked } }
+                ?: captions.firstOrNull()
+        }
+        showCaption(next, rememberLanguage = false)
+        captionToast = CaptionToast(next)
+    }
     var controlsVisible by rememberSaveable { mutableStateOf(true) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     // Bumped by interactions that should keep the controls up a little longer.
@@ -160,6 +201,16 @@ fun VideoPlayer(
         contentAlignment = Alignment.Center,
     ) {
         ContentFrame(player = player, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+        CaptionOverlay(
+            cues = observation.cues,
+            liftedBy = when {
+                isInPip || !controlsVisible -> 0.dp
+                // Above the bottom row and the seek bar.
+                isFullscreen -> 16.dp + SeekBarTouchHeight + 48.dp
+                else -> 56.dp
+            },
+            modifier = if (isFullscreen && !isInPip) Modifier.windowInsetsPadding(WindowInsets.safeDrawing) else Modifier,
+        )
 
         val error = observation.error
         if (isInPip) return@Box
@@ -169,6 +220,19 @@ fun VideoPlayer(
         }
 
         if (seekSide != 0) SeekIndicator(seekSide, seekTaps)
+        captionToast?.let { toast ->
+            Text(
+                toast.track?.let { stringResource(R.string.captions_on_toast, captionLabel(it)) }
+                    ?: stringResource(R.string.captions_off_toast),
+                color = Color.White,
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 56.dp)
+                    .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(50))
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+            )
+        }
 
         // Full screen keeps clear of the cutout and the system bars, if they show.
         val chrome = if (isFullscreen) Modifier.windowInsetsPadding(WindowInsets.safeDrawing) else Modifier
@@ -197,6 +261,11 @@ fun VideoPlayer(
                     durationMs = duration,
                     chapters = chapters,
                     bottomInset = if (isFullscreen) seekBarBottom + SeekBarTouchHeight else 12.dp,
+                    captionsOn = if (captions.isEmpty()) null else selectedCaption != null,
+                    onToggleCaptions = {
+                        toggleCaptions()
+                        interactions++
+                    },
                 )
             }
         }
@@ -244,7 +313,16 @@ fun VideoPlayer(
     }
 
     if (showSettings) {
-        PlayerSettingsSheet(player, observation, sleepTimer, onSetSleepTimer, onDismiss = { showSettings = false })
+        PlayerSettingsSheet(
+            player,
+            observation,
+            sleepTimer,
+            onSetSleepTimer,
+            onDismiss = { showSettings = false },
+            captions = captions,
+            selectedCaption = selectedCaption,
+            onSelectCaption = { showCaption(it, rememberLanguage = true) },
+        )
     }
 }
 

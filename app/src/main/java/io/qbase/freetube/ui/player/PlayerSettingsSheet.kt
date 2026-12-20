@@ -33,17 +33,19 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
 import io.qbase.freetube.R
+import io.qbase.freetube.player.CaptionTrackRef
 import io.qbase.freetube.player.SleepTimer
 import io.qbase.freetube.ui.format.formatDuration
 import kotlinx.coroutines.delay
 
 private val SLEEP_MINUTES = listOf(15, 30, 45, 60, 90)
 
-private enum class SettingsPage { Main, Quality, Speed, SleepTimer }
+private enum class SettingsPage { Main, Quality, Speed, Captions, SleepTimer }
 
 /**
- * The player's gear sheet: Quality, Playback speed and Sleep timer. Each row opens its choices in the same sheet.
- * [onSetSleepTimer] takes minutes, [SleepTimer.END_OF_VIDEO] or 0 (off); null leaves the sleep timer out.
+ * The player's gear sheet: Quality, Playback speed, Captions and Sleep timer. Each row opens its choices in the
+ * same sheet. [onSetSleepTimer] takes minutes, [SleepTimer.END_OF_VIDEO] or 0 (off); null leaves the sleep timer out.
+ * The Captions row shows only when the item has [captions]; [onSelectCaption] gets the chosen track, null for Off.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -53,6 +55,9 @@ fun PlayerSettingsSheet(
     sleepTimer: SleepTimer,
     onSetSleepTimer: ((Int) -> Unit)?,
     onDismiss: () -> Unit,
+    captions: List<CaptionTrackRef> = emptyList(),
+    selectedCaption: CaptionTrackRef? = null,
+    onSelectCaption: (CaptionTrackRef?) -> Unit = {},
 ) {
     var page by remember { mutableStateOf(SettingsPage.Main) }
     val options = remember(observation.tracks) { observation.tracks.videoQualities() }
@@ -66,6 +71,7 @@ fun PlayerSettingsSheet(
     val normal = stringResource(R.string.player_speed_normal)
     fun speedLabel(speed: Float) = if (speed == 1f) normal else formatSpeed(speed)
     val sleepLabel = rememberSleepTimerLabel(sleepTimer) ?: stringResource(R.string.sleep_timer_off)
+    val captionsOff = stringResource(R.string.captions_off)
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 8.dp)) {
@@ -78,6 +84,13 @@ fun PlayerSettingsSheet(
                     }
                     MainRow(R.drawable.ic_speed, stringResource(R.string.player_speed), speedLabel(observation.playbackSpeed)) {
                         page = SettingsPage.Speed
+                    }
+                    if (captions.isNotEmpty()) {
+                        MainRow(
+                            R.drawable.ic_closed_caption_off,
+                            stringResource(R.string.player_captions),
+                            selectedCaption?.let { captionLabel(it) } ?: captionsOff,
+                        ) { page = SettingsPage.Captions }
                     }
                     if (onSetSleepTimer != null) {
                         MainRow(R.drawable.ic_bedtime, stringResource(R.string.sleep_timer), sleepLabel) {
@@ -97,6 +110,16 @@ fun PlayerSettingsSheet(
                     PLAYBACK_SPEEDS.forEach { speed ->
                         ChoiceRow(speedLabel(speed), selected = speed == observation.playbackSpeed) {
                             player.setPlaybackSpeed(speed)
+                            onDismiss()
+                        }
+                    }
+                }
+                SettingsPage.Captions -> {
+                    BackRow(stringResource(R.string.player_captions)) { page = SettingsPage.Main }
+                    ChoiceRow(captionsOff, selected = selectedCaption == null) { onSelectCaption(null); onDismiss() }
+                    captions.forEach { track ->
+                        ChoiceRow(captionLabel(track), selected = track == selectedCaption) {
+                            onSelectCaption(track)
                             onDismiss()
                         }
                     }

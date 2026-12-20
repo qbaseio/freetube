@@ -36,6 +36,33 @@ class FfmpegCommandsTest {
     }
 
     @Test
+    fun `mux with captions converts them to mov_text in mp4`() {
+        val vtt = File("/cache/dl/1/captions.vtt")
+        val args = FfmpegCommands.mux(video, audio, out, VideoContainer.MP4, captions = SubtitleInput(vtt, "eng", "English"))
+        assertEquals(
+            listOf(
+                "-y", "-i", "file:/cache/dl/1/video.part", "-i", "file:/cache/dl/1/audio.part", "-i", "file:/cache/dl/1/captions.vtt",
+                "-map", "0:v:0", "-map", "1:a:0", "-map", "2:s:0", "-c", "copy",
+                "-map_metadata", "-1",
+                "-c:s", "mov_text", "-metadata:s:s:0", "language=eng", "-metadata:s:s:0", "title=English",
+                "-movflags", "+faststart",
+                "-f", "mp4", "file:/cache/dl/1/out:tmp",
+            ),
+            args,
+        )
+    }
+
+    @Test
+    fun `mux with captions keeps webvtt in webm and mkv, unknown language left out`() {
+        val captions = SubtitleInput(File("/c.vtt"), null, null)
+        for (container in listOf(VideoContainer.WEBM, VideoContainer.MKV)) {
+            val args = FfmpegCommands.mux(video, audio, out, container, captions = captions)
+            assertEquals(listOf("-c:s", "webvtt"), args.subList(args.indexOf("-c:s"), args.indexOf("-c:s") + 2))
+            assertFalse("-metadata:s:s:0" in args)
+        }
+    }
+
+    @Test
     fun `blank tags are left out`() {
         val args = FfmpegCommands.mux(video, audio, out, VideoContainer.MKV, TagMetadata(title = " ", date = "2024-10-24"))
         assertEquals(listOf("-metadata", "date=2024-10-24"), args.filterIndexed { i, a -> a == "-metadata" || args.getOrNull(i - 1) == "-metadata" })

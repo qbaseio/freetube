@@ -60,4 +60,22 @@ class DashManifestTest {
         val noFps = parse(buildDashManifest(listOf(video(1, 360, fps = 0)), null, 5))
         assertFalse(noFps.children("Representation").single().hasAttribute("frameRate"))
     }
+
+    @Test
+    fun `caption tracks are text sets with a label, a subtitle role and the track id`() {
+        val xml = buildDashManifest(
+            video = listOf(video(137, 1080)),
+            audio = audio(140, 128_000),
+            durationSec = 60,
+            captions = listOf(caption("en"), caption("en", auto = true), caption("pt-BR").copy(name = "Português & <Brasil>")),
+        )
+        val sets = parse(xml).children("AdaptationSet").filter { it.getAttribute("contentType") == "text" }
+        assertEquals(listOf("en", "en", "pt-BR"), sets.map { it.getAttribute("lang") })
+        assertTrue(sets.all { it.getAttribute("mimeType") == "text/vtt" })
+        assertEquals(listOf("cc:en", "asr:en", "cc:pt-BR"), sets.map { it.children("Representation").single().getAttribute("id") })
+        assertEquals("Português & <Brasil>", sets[2].children("Label").single().textContent)
+        assertEquals("subtitle", sets[0].children("Role").single().getAttribute("value"))
+        assertEquals(caption("en", auto = true).url, sets[1].children("BaseURL").single().textContent)
+        assertTrue(sets.none { it.children("SegmentBase").isNotEmpty() })
+    }
 }

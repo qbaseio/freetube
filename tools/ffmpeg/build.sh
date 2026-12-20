@@ -117,10 +117,10 @@ for ABI in $ABIS; do
     --enable-ffmpeg --enable-avfilter --enable-swresample \
     --enable-libmp3lame --enable-libopus \
     --enable-protocol=file,pipe \
-    --enable-demuxer=mov,matroska,webm_dash_manifest,mp3,aac,ogg,flac,wav,image2,image_jpeg_pipe,image_png_pipe,image_webp_pipe \
+    --enable-demuxer=mov,matroska,webm_dash_manifest,mp3,aac,ogg,flac,wav,image2,image_jpeg_pipe,image_png_pipe,image_webp_pipe,webvtt \
     --enable-muxer=mp4,ipod,mov,matroska,webm,mp3,ogg,opus,adts,flac \
-    --enable-decoder=aac,aac_latm,mp3,mp3float,opus,libopus,vorbis,flac,pcm_s16le,mjpeg,png,webp \
-    --enable-encoder=libmp3lame,aac,libopus \
+    --enable-decoder=aac,aac_latm,mp3,mp3float,opus,libopus,vorbis,flac,pcm_s16le,mjpeg,png,webp,webvtt \
+    --enable-encoder=libmp3lame,aac,libopus,movtext,webvtt \
     --enable-parser=aac,aac_latm,opus,vorbis,mpegaudio,flac,h264,hevc,vp8,vp9,av1,mjpeg,png,webp \
     --enable-bsf=aac_adtstoasc,vp9_superframe,extract_extradata,av1_frame_split \
     --enable-filter=aresample,aformat,anull,null,abuffer,abuffersink,buffer,buffersink,format \

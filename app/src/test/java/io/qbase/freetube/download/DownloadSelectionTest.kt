@@ -1,5 +1,6 @@
 package io.qbase.freetube.download
 
+import io.qbase.freetube.core.model.CaptionTrack
 import io.qbase.freetube.core.model.Container
 import io.qbase.freetube.core.model.StreamSet
 import io.qbase.freetube.data.prefs.AudioDownloadFormat
@@ -21,6 +22,39 @@ class DownloadSelectionTest {
     private val opus = audio(251, 160_000, Container.WEBM_AUDIO)
     private val dubbed = audio(141, 256_000, original = false)
     private val streams = StreamSet(h264 + vp9 + av1, listOf(m4a, opus, dubbed), emptyList(), null, null, 0)
+
+    private val en = CaptionTrack("u-en", "en", "English", false)
+    private val enAuto = CaptionTrack("u-en-asr", "en", "English", true)
+    private val de = CaptionTrack("u-de", "de", "German", false)
+
+    @Test
+    fun `the plan embeds the caption track the spec names`() {
+        val withCaptions = streams.copy(captions = listOf(en, enAuto, de))
+        val spec = DownloadSpec.Video(1080, 30, VideoCodecFamily.H264)
+        assertNull((planDownload(withCaptions, spec) as DownloadPlan.Mux).caption)
+        assertEquals(enAuto, (planDownload(withCaptions, spec.withCaption(enAuto)) as DownloadPlan.Mux).caption)
+        assertEquals(de, (planDownload(withCaptions, spec.withCaption(de)) as DownloadPlan.Mux).caption)
+        // The track's kind changed since: the same language in the other kind.
+        assertEquals(en, selectCaption(listOf(en), spec.copy(captionLanguage = "en", captionAuto = true)))
+        // The language is gone: no captions, not a failure.
+        assertNull((planDownload(streams, spec.withCaption(de)) as DownloadPlan.Mux).caption)
+    }
+
+    @Test
+    fun `the sheet preselects what the player would show, none while captions are off`() {
+        val tracks = listOf(de, enAuto)
+        assertNull(defaultDownloadCaption(tracks, captionsEnabled = false, preferredLanguage = "de", deviceLanguage = "en"))
+        assertEquals(de, defaultDownloadCaption(tracks, captionsEnabled = true, preferredLanguage = "de", deviceLanguage = "en"))
+        assertEquals(enAuto, defaultDownloadCaption(tracks, captionsEnabled = true, preferredLanguage = null, deviceLanguage = "en-US"))
+    }
+
+    @Test
+    fun `specs stored before captions still parse`() {
+        val old = DownloadSpec.fromJson("""{"type":"video","height":720,"fps":30,"codec":"H264"}""")
+        assertEquals(DownloadSpec.Video(720, 30, VideoCodecFamily.H264), old)
+        val spec = DownloadSpec.Video(720, 30, VideoCodecFamily.H264, "pt-BR", captionAuto = true)
+        assertEquals(spec, DownloadSpec.fromJson(spec.toJson()))
+    }
 
     @Test
     fun `video options list every height, fps and codec, best first`() {

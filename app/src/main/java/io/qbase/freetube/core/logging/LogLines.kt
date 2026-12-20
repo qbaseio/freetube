@@ -68,10 +68,12 @@ fun filterLogs(entries: List<LogEntry>, minLevel: LogLevel, query: String): List
     }
 }
 
-// Stream URLs carry the device's IP address and must not be persisted (DESIGN.md §15.4).
-private val STREAM_URL = Regex("""(https?://[A-Za-z0-9.-]*googlevideo\.com)[^\s"'<>)\]}]*""")
+// Stream and caption URLs are signed and expire, and stream URLs carry the device's IP address: they must not be
+// persisted (DESIGN.md §15.4, §16).
+private val STREAM_URL =
+    Regex("""(https?://(?:[A-Za-z0-9.-]*googlevideo\.com|(?:www\.)?youtube\.com/api/timedtext))[^\s"'<>)\]}]*""")
 
-/** Replaces the path and query of every `*.googlevideo.com` URL with `/…`. */
+/** Replaces the path and query of every `*.googlevideo.com` URL, and the query of caption URLs, with `/…`. */
 fun redactStreamUrls(text: String): String = STREAM_URL.replace(text) { "${it.groupValues[1]}/…" }
 
 /** One entry as an export line, in logcat's own format. */

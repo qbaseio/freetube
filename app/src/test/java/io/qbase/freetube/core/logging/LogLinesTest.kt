@@ -92,6 +92,12 @@ class LogLinesTest {
     }
 
     @Test
+    fun redactsCaptionUrls() {
+        val text = "failed: https://www.youtube.com/api/timedtext?v=abc&expire=1&signature=s&fmt=vtt done"
+        assertEquals("failed: https://www.youtube.com/api/timedtext/… done", redactStreamUrls(text))
+    }
+
+    @Test
     fun leavesOtherUrlsAlone() {
         val text = "Opened https://www.youtube.com/watch?v=abc and (http://r1.googlevideo.com/x?ip=9)"
         assertEquals("Opened https://www.youtube.com/watch?v=abc and (http://r1.googlevideo.com/…)", redactStreamUrls(text))
