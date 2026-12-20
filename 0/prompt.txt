@@ -1,0 +1,19 @@
+verify the bug that downloaded videos/audio cannot be played if there is no internet connection.
+
+---
+
+<task-notification>
+<task-id>bxriijoe9</task-id>
+<tool-use-id>toolu_01D7JhWz37uSwseVBoNhAysw</tool-use-id>
+<output-file>/tmp/claude-1000/-home-claude-projects-et-freetube/985c69ca-3eaf-4506-a0a7-7179edb263d0/tasks/bxriijoe9.output</output-file>
+<status>completed</status>
+<summary>Background command "./gradlew assembleDebug -q 2&gt;&amp;1 | tail -20" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+yes, fix the video page
+
+---
+
+commit it to feature branch
