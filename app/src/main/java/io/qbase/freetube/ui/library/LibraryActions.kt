@@ -61,6 +61,7 @@ sealed interface LibraryActionEvent {
 
 /**
  * The video actions available from every list (⋮ menu) and the video page: queue and save to a local playlist.
+ * Download, also in the menu, is [io.qbase.freetube.ui.download.MenuDownloadViewModel].
  * Scoped to the activity, hosted by the nav host.
  */
 @HiltViewModel
@@ -112,6 +113,7 @@ class LibraryActionsViewModel @Inject constructor(
 @Composable
 fun VideoActionsSheet(
     video: VideoSummary,
+    onDownload: () -> Unit,
     onPlayNext: () -> Unit,
     onAddToQueue: () -> Unit,
     onSave: () -> Unit,
@@ -135,6 +137,7 @@ fun VideoActionsSheet(
             }
         }
         HorizontalDivider()
+        SheetAction(R.drawable.ic_download, R.string.action_download, onDownload)
         SheetAction(R.drawable.ic_queue_play_next, R.string.action_play_next, onPlayNext)
         SheetAction(R.drawable.ic_add_to_queue, R.string.action_add_to_queue, onAddToQueue)
         SheetAction(R.drawable.ic_playlist_add, R.string.action_save_to_playlist, onSave)

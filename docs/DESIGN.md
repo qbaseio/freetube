@@ -216,7 +216,7 @@ Everything is local: there is no account and nothing leaves the device apart fro
 
 ### 5.5 Video actions in lists
 
-Every video row and card has a ⋮ menu: **Play next**, **Add to queue** (§7.4) and **Save to playlist** (§5.4). The video page has **Download · Save** (and **Queue · n** while several videos are queued) plus **Subscribe** in its channel row; the channel page has **Subscribe** in its header. The menu, the save dialog and the queue sheet are hosted once by the nav host (`LibraryActionsViewModel`) and reached through `BrowseActions`.
+Every video row and card has a ⋮ menu: **Download** (§6.2), **Play next**, **Add to queue** (§7.4) and **Save to playlist** (§5.4). The menu only knows the row's `VideoSummary`, so **Download** opens the download sheet at once with a spinner while `MenuDownloadViewModel` loads the video's streams (an error shows in the sheet with Retry, and a bot-check button when one applies), then shows the same options as the video page. The video page has **Download · Save** (and **Queue · n** while several videos are queued) plus **Subscribe** in its channel row; the channel page has **Subscribe** in its header. The menu, the save dialog and the queue sheet are hosted once by the nav host (`LibraryActionsViewModel`) and reached through `BrowseActions`.
 
 ## 6. Downloads with ffmpeg
 
@@ -231,7 +231,7 @@ For audio downloads the user can pick a format and bitrate YouTube does not serv
 
 ### 6.2 User-facing options
 
-When the user taps **Download**, a bottom sheet offers:
+When the user taps **Download** (on the video page, or in a video's ⋮ menu, §5.4), a bottom sheet offers:
 
 - **Video**: each available resolution/fps (e.g. 2160p60, 1440p, 1080p60, 1080p, 720p, 480p, 360p, 240p, 144p), showing the codec (AV1 / VP9 / H.264) and the estimated size. The best audio stream is muxed in automatically.
   - Output container: MP4 (H.264/AV1 + AAC/Opus) or MKV/WebM (VP9/AV1 + Opus). The app picks a compatible container automatically, and the user can override it in Settings.
@@ -241,6 +241,7 @@ When the user taps **Download**, a bottom sheet offers:
 - **Save to** (M9): the download playlist the file goes into, an existing one or a new one. Since M10 a playlist is required (§6.8).
 - **Captions** (M11, video only): one of the video's caption tracks to embed, or None (§16.4). Preselected: the track the player would show while captions are on, else None.
 - Options: embed thumbnail as cover art (audio), embed metadata (title, artist=channel, date).
+- Both entry points share the sheet's logic: `DownloadSheetController` (Save to, caption preselection, the first-download folder grant, enqueue) inside each ViewModel, `DownloadSheetHost` / `DownloadSheetEvents` in the UI, and `downloadChoices` (pure, tested) for the options and defaults.
 - **Defaults** (M6): the sheet lists first, labelled *Default*, the video option the Settings defaults pick (`defaultVideoOption`: the highest height up to `download.defaultVideoHeight`, in `download.preferredVideoCodec` if that height has it, else the most compatible codec; the smallest option if all are taller) and the audio option in `download.defaultAudioFormat` (else the original M4A).
 
 ### 6.3 Shipping ffmpeg

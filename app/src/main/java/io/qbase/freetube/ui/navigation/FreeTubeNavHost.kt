@@ -26,6 +26,9 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import io.qbase.freetube.core.model.LinkTarget
 import io.qbase.freetube.core.model.VideoSummary
+import io.qbase.freetube.ui.download.DownloadSheetEvents
+import io.qbase.freetube.ui.download.DownloadSheetHost
+import io.qbase.freetube.ui.download.MenuDownloadViewModel
 import io.qbase.freetube.ui.library.LibraryActionEvent
 import io.qbase.freetube.ui.library.LibraryActionsViewModel
 import io.qbase.freetube.ui.library.SaveToPlaylistHost
@@ -166,6 +169,8 @@ fun FreeTubeNavHost(
     }
     // Video menu, save-to-playlist and queue, shared by every screen.
     val libraryActions: LibraryActionsViewModel = hiltViewModel()
+    val menuDownload: MenuDownloadViewModel = hiltViewModel()
+    val menuDownloadState by menuDownload.state.collectAsStateWithLifecycle()
     var menuVideo by remember { mutableStateOf<VideoSummary?>(null) }
     var saveVideo by remember { mutableStateOf<VideoSummary?>(null) }
     var showQueue by remember { mutableStateOf(false) }
@@ -242,6 +247,10 @@ fun FreeTubeNavHost(
     menuVideo?.let { video ->
         VideoActionsSheet(
             video = video,
+            onDownload = {
+                menuVideo = null
+                menuDownload.open(video)
+            },
             onPlayNext = {
                 menuVideo = null
                 libraryActions.playNext(video)
@@ -255,6 +264,17 @@ fun FreeTubeNavHost(
                 saveVideo = video
             },
             onDismiss = { menuVideo = null },
+        )
+    }
+    DownloadSheetEvents(menuDownload.downloadSheet, snackbar)
+    menuDownloadState?.let { download ->
+        DownloadSheetHost(
+            video = download.video,
+            choices = download.choices,
+            controller = menuDownload.downloadSheet,
+            onDismiss = menuDownload::close,
+            error = download.error,
+            onRetry = menuDownload::retry,
         )
     }
     saveVideo?.let { video -> SaveToPlaylistHost(video, libraryActions, onClose = { saveVideo = null }) }

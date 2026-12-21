@@ -51,6 +51,7 @@ data class SaveTarget(val playlists: List<String> = emptyList(), val selected: S
  * The bottom sheet behind the Download button (DESIGN.md §6.2): the playlist to save into, then a Video tab and an
  * Audio tab. Every download goes into a playlist, so the options are disabled until one is chosen (§6.8).
  * The Video tab also picks one of [captions] to embed (§16.4); [onVideo] gets the option with it in its spec.
+ * While the options load (opened from a ⋮ menu), [placeholder] shows in place of the tabs.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -68,8 +69,10 @@ fun DownloadSheet(
     captions: List<CaptionTrack> = emptyList(),
     caption: CaptionTrack? = null,
     onCaption: (CaptionTrack?) -> Unit = {},
+    placeholder: (@Composable () -> Unit)? = null,
 ) {
-    var tab by rememberSaveable { mutableIntStateOf(if (videoOptions.isEmpty()) 1 else 0) }
+    // Picked again once the options arrive.
+    var tab by rememberSaveable(placeholder == null) { mutableIntStateOf(if (videoOptions.isEmpty()) 1 else 0) }
     val context = LocalContext.current
     val resources = LocalResources.current
     fun size(bytes: Long?) = bytes?.let { resources.getString(R.string.download_size_estimate, Formatter.formatShortFileSize(context, it)) }
@@ -82,6 +85,10 @@ fun DownloadSheet(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
             SaveToRow(saveTo, onSaveTo)
+            if (placeholder != null) {
+                placeholder()
+                return@Column
+            }
             SecondaryTabRow(selectedTabIndex = tab) {
                 Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text(stringResource(R.string.download_tab_video)) })
                 Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text(stringResource(R.string.download_tab_audio)) })

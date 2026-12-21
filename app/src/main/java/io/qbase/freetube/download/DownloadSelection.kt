@@ -178,3 +178,32 @@ private fun AudioStream.isAac() = codec?.lowercase()?.startsWith("mp4a") == true
 
 private fun sizeOf(contentLength: Long?, bitrate: Int, durationSec: Long?): Long? =
     contentLength ?: durationSec?.takeIf { bitrate > 0 }?.let { it * bitrate / 8 }
+
+/** Everything the download sheet offers for one video (DESIGN.md §6.2), defaults included. */
+data class DownloadChoices(
+    val videoOptions: List<VideoDownloadOption>,
+    val audioOptions: List<AudioDownloadOption>,
+    /** The options the download defaults in Settings pick; listed first in the sheet. */
+    val defaultVideo: VideoDownloadOption?,
+    val defaultAudio: AudioDownloadOption?,
+    val captions: List<CaptionTrack>,
+)
+
+/** The sheet's choices for [streams], with the defaults from Settings ([maxHeight], [codec], [audioFormat]). */
+fun downloadChoices(
+    streams: StreamSet,
+    durationSec: Long?,
+    maxHeight: Int,
+    codec: VideoCodecFamily,
+    audioFormat: AudioDownloadFormat,
+): DownloadChoices {
+    val video = videoDownloadOptions(streams, durationSec)
+    val audio = audioDownloadOptions(streams, durationSec)
+    return DownloadChoices(
+        videoOptions = video,
+        audioOptions = audio,
+        defaultVideo = defaultVideoOption(video, maxHeight, codec),
+        defaultAudio = defaultAudioOption(audio, audioFormat),
+        captions = streams.captions,
+    )
+}

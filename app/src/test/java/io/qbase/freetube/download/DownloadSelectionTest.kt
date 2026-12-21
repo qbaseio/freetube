@@ -169,4 +169,23 @@ class DownloadSelectionTest {
         assertEquals(AudioDownloadFormat.MP3_192, defaultAudioOption(options, AudioDownloadFormat.MP3_192)?.spec?.format)
         assertEquals(AudioDownloadFormat.M4A_ORIGINAL, defaultAudioOption(options, AudioDownloadFormat.OPUS_ORIGINAL)?.spec?.format)
     }
+
+    @Test
+    fun `the sheet's choices hold every option, the defaults from Settings and the captions`() {
+        val withCaptions = streams.copy(captions = listOf(en, de))
+        val choices = downloadChoices(withCaptions, 60, 720, VideoCodecFamily.VP9, AudioDownloadFormat.OPUS_ORIGINAL)
+        assertEquals(videoDownloadOptions(withCaptions, 60), choices.videoOptions)
+        assertEquals(audioDownloadOptions(withCaptions, 60), choices.audioOptions)
+        assertEquals(DownloadSpec.Video(720, 30, VideoCodecFamily.H264), choices.defaultVideo?.spec)
+        assertEquals(AudioDownloadFormat.OPUS_ORIGINAL, choices.defaultAudio?.spec?.format)
+        assertEquals(listOf(en, de), choices.captions)
+    }
+
+    @Test
+    fun `a video without streams offers nothing`() {
+        val choices = downloadChoices(StreamSet(emptyList(), emptyList(), emptyList(), null, null, 0), null, 1080, VideoCodecFamily.H264, AudioDownloadFormat.M4A_ORIGINAL)
+        assertEquals(emptyList<VideoDownloadOption>(), choices.videoOptions)
+        assertNull(choices.defaultVideo)
+        assertNull(choices.defaultAudio)
+    }
 }
