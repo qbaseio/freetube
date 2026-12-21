@@ -13,6 +13,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.Tracks
+import androidx.media3.common.text.Cue
 
 /** Compose state mirror of the player properties the custom controls need. */
 @Stable
@@ -35,6 +36,9 @@ class PlayerObservation(player: Player) {
         private set
     var playbackSpeed by mutableFloatStateOf(player.playbackParameters.speed)
         private set
+    /** The captions to show now. */
+    var cues by mutableStateOf<List<Cue>>(player.currentCuesOrEmpty())
+        private set
 
     fun update(player: Player) {
         playbackState = player.playbackState
@@ -46,8 +50,12 @@ class PlayerObservation(player: Player) {
         videoHeight = player.videoSize.height
         videoWidth = player.videoSize.width
         playbackSpeed = player.playbackParameters.speed
+        cues = player.currentCuesOrEmpty()
     }
 }
+
+private fun Player.currentCuesOrEmpty(): List<Cue> =
+    if (isCommandAvailable(Player.COMMAND_GET_TEXT)) currentCues.cues else emptyList()
 
 @Composable
 fun rememberPlayerObservation(player: Player): PlayerObservation {

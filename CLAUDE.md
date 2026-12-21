@@ -8,7 +8,7 @@ FreeTube is an Android app for browsing YouTube without a Google account. It dow
 
 **Read [docs/DESIGN.md](docs/DESIGN.md) before any non-trivial change.** It is the source of truth for architecture, the download pipeline, background-playback requirements and milestones. When a change alters the design, update DESIGN.md in the same change.
 
-Current state: milestones M0 (setup) to M10 (fixed download folder) are done; the roadmap in DESIGN.md §12 is complete.
+Current state: milestones M0 (setup) to M11 (captions) are done; the roadmap in DESIGN.md §12 is complete.
 
 ## Build & run
 
@@ -56,7 +56,7 @@ Kotlin, coroutines/Flow · Jetpack Compose + Material 3 · Navigation Compose ·
 - ffmpeg command builders and stream-selection logic must be pure functions with unit tests.
 - Download jobs (DESIGN.md §6.4–6.5): one UIDT job per download (`DownloadScheduler`); `DownloadJobService` caps concurrency itself, because UIDT jobs can only be scheduled while the app is visible. `DownloadEngine` holds the logic and is unit-tested with fakes; keep it free of Android framework calls. The part files are the resume record. Running jobs write status with `setStatusIfRunning` so they never overwrite a user's pause or cancel.
 - Blocking OkHttp calls don't notice coroutine cancellation: wrap long transfers so cancellation calls `Call.cancel()` (see `ChunkedHttpDownloader.exchange`), or a pause/stop waits for the read timeout.
-- Offline playback goes through `PlayerConnection.playFile` (`RequestMetadata.mediaUri`); `PlaybackService` only accepts Uris inside the granted download folder. Keep that check: the service is exported.
+- Offline playback goes through `PlayerConnection.playFile` (`RequestMetadata.mediaUri`); `PlaybackService` only accepts Uris inside the granted download folder (`isUnderGrantedTree`). Keep that check: the service is exported. `playableItem` rebuilds every controller item from id, metadata and a checked Uri: never return a controller's item with its own `localConfiguration`, which survives IPC.
 - Storage (DESIGN.md §6.7): downloads go only to `Download/FreeTube/<playlist>/`, granted through the Storage Access Framework (`OpenDocumentTree` + `takePersistableUriPermission`).
   - `DownloadFolder.grant` refuses any other folder (`isFreeTubeFolder`, pure, tested).
   - `prepare()` creates `Download/FreeTube` with the file API so the picker opens inside it.
@@ -68,22 +68,29 @@ Kotlin, coroutines/Flow · Jetpack Compose + Material 3 · Navigation Compose ·
 - Playlist queues (DESIGN.md §7.4): the playlist a queue plays is the player's playlist metadata (`QueueSource`), not UI state. Further pages are appended by `PlaybackService` (`pickPlaylistAppend`, pure, tested). The video page follows the queue with `BrowseActions.replaceVideo` while a playlist plays.
 - Rules that must hold with the screen off live in `PlaybackService`, not in the UI or `PlayerConnection`: history recording, skipping unresolvable queue items, continuing when items are added to an ended queue, auto-play of related videos, the sleep timer (custom session command `SleepTimer.ACTION`, state in the session extras).
 - Playback errors reach controllers as a bundle that keeps only the cause's class name and message: carry typed errors in the message (`PlaybackErrors`), not in exception types.
-- Release builds run R8 over the whole app. Keep rules live in `app/src/main/keepRules/rules.keep` (Rhino and NewPipe's timeago patterns). R8 breakage only shows at runtime: after changing dependencies or keep rules, install a release build and play a video.
+- Release builds run R8 over the whole app. Keep rules live in `app/src/main/keepRules/rules.keep` (Rhino, NewPipe's timeago patterns, protobuf-lite message fields). R8 breakage only shows at runtime: after changing dependencies or keep rules, install a release build, play a video and open a playlist.
 - Download playlists (DESIGN.md §6.8):
   - The folder tree is the source of truth. `DownloadLibrary` scans it with one `DocumentsContract` child query per folder (`documentChildren`); don't use `DocumentFile.listFiles()`.
   - `mergeScan` (pure, unit-tested) joins the scan with the `downloads` rows. It follows files moved or renamed outside the app by the `[videoId]` in their names, and removes rows only for files gone from a scanned folder.
   - Playlist names go through `DownloadFileNames.folderName`. Playlist folders are looked up and created under `DownloadFolder.folderLock`.
   - Files play through `PlayerConnection.playFiles`. A file without a video id gets a `file:` media id (`MediaItems.fileMediaId`). Anything that treats a media id as a video id (history, SponsorBlock, opening the video page) must check `MediaItems.isVideoId`.
+- Bot checks (DESIGN.md §5.3): `AppError.BotCheck(captchaUrl)`. A reCAPTCHA (URL set) is solved in `BotCheckActivity` (WebView), launched from `BotCheckButton` in `ErrorState` and the player. Its exemption cookies live in memory in `BotCheckCookies`, and `OkHttpNewPipeDownloader` sends them only to `youtube.com` hosts. Keep the WebView limited to `BotCheck.challengeUrl`. The sign-in kind (URL null) can't be solved without an account: don't add Google sign-in.
 - Incoming links are parsed by `YoutubeLinks.parseLink` (pure, unit-tested) and opened through `FreeTubeNavHost`'s `openLinkRequest`.
-- Library (DESIGN.md §5.4): subscriptions are keyed by the canonical `/channel/UC…` URL. The feed comes from `YoutubeExtractor.channelUploads` (RSS, Videos-tab fallback) through the `ChannelUploadsSource` seam, so `SubscriptionRepository` is unit-tested with fakes. Video menus, the save dialog and the queue sheet are reached through `BrowseActions` (`openVideoMenu`, `saveToPlaylist`), hosted once in the nav host.
+- Library (DESIGN.md §5.4): subscriptions are keyed by the canonical `/channel/UC…` URL. The feed comes from `YoutubeExtractor.channelUploads` (RSS, Videos-tab fallback) through the `ChannelUploadsSource` seam, so `SubscriptionRepository` is unit-tested with fakes. Video menus (Download, Play next, Add to queue, Save to playlist), the save dialog and the queue sheet are reached through `BrowseActions` (`openVideoMenu`, `saveToPlaylist`), hosted once in the nav host. The menu's Download loads the streams in `MenuDownloadViewModel`; both it and the video page drive the sheet through `DownloadSheetController`, so download-sheet changes go there, not into one screen. Playlist pages also batch-download selected episodes (long-press, long-press again for a range; DESIGN.md §6.2): `enqueueAll` queues them in playlist order and `DownloadJobService` hands slots to the lowest id (`nextToRun`) so they start in that order. Keep both, and keep batches within `DownloadScheduler.freeSlots()` (150 jobs per app).
 - SponsorBlock (DESIGN.md §14) skips segments inside `PlaybackService` (`SegmentSkipper`, with `PlayerMessage`s at segment starts), never in the UI, so skipping also works with the screen off. Use the hashed-prefix API so the video id is never sent. Parsing and `planSegments` are pure and unit-tested; the UI only reads segments and the last skip from the session extras (`SegmentExtras`).
+- Captions (DESIGN.md §16):
+  - Tracks come from NewPipe as TTML; `vttCaptions` asks for WebVTT with `fmt=vtt`. Caption URLs are signed and expire like stream URLs: never persist or log them.
+  - DASH plans carry them as text sets in `buildDashManifest`; progressive plans side-load them. A track's `Format.id` (`Captions.trackId`, `cc:`/`asr:`) is the only place its kind is carried.
+  - `PlaybackService` applies `playback.captionsEnabled` / `captionLanguage` to each new item (`applyCaptions`, `pickCaptionTrack`); the UI only changes the live selection and saves the preference.
+  - Downloads embed one track (`DownloadSpec.Video.captionLanguage`); auto-generated tracks go through `cleanAutoCaptionVtt`. ffmpeg's configure calls MP4's subtitle encoder `movtext`, the command line `mov_text`.
+  - `vttCaptions`, `pickCaptionTrack`, the manifest's text sets, `selectCaption`, `cleanAutoCaptionVtt` and the mux arguments are pure and unit-tested.
 - In-app logs (DESIGN.md §15):
-  - `LogCollector` reads the app's own logcat through the `LogSource` seam, only while `debug.loggingEnabled` is on. Lines stay in memory (5,000) and nothing goes to disk except a user-initiated export.
+  - `LogCollector` reads the app's own logcat through the `LogSource` seam, only while `debug.loggingEnabled` is on, from the `debug.loggingLevel` recording level up (logcat's `*:<letter>` filterspec plus a check in the collector; a new level restarts reading). Lines stay in memory (5,000) and nothing goes to disk except a user-initiated export.
   - Don't add `READ_LOGS`: the app's own lines need no permission.
   - Never log stream URLs from app code, and keep `redactStreamUrls()` on exports and copies.
   - The Logging tab is shown only while the setting is on.
-  - `PlaybackService` attaches Media3's `EventLogger` only while logging is on.
-  - `parseLogcatLine`, `filterLogs`, `redactStreamUrls` and `formatLogCopy` are pure and unit-tested.
+  - `PlaybackService` attaches Media3's `EventLogger` only while logging is on at Debug or lower.
+  - `logcatArgs`, `parseLogcatLine`, `filterLogs`, `redactStreamUrls` and `formatLogCopy` are pure and unit-tested.
 
 ## Conventions
 

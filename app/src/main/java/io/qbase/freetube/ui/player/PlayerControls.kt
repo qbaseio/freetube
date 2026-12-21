@@ -70,9 +70,12 @@ internal fun Controls(
     chapters: List<Chapter>,
     /** Space kept free under the bottom row for the seek bar. */
     bottomInset: Dp,
+    /** Whether captions show; null hides the CC button (the item has no caption tracks). */
+    captionsOn: Boolean? = null,
+    onToggleCaptions: () -> Unit = {},
 ) {
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.4f))) {
-        TopBar(isFullscreen, onCollapse, sleepTimer, autoplay, onSetAutoplay, onOpenSettings)
+        TopBar(isFullscreen, onCollapse, sleepTimer, autoplay, onSetAutoplay, onOpenSettings, captionsOn, onToggleCaptions)
         CenterButtons(player, observation, onPrevious, onNext)
         BottomRow(isFullscreen, onToggleFullscreen, positionMs, durationMs, chapters, bottomInset)
     }
@@ -86,6 +89,8 @@ private fun BoxScope.TopBar(
     autoplay: Boolean?,
     onSetAutoplay: (Boolean) -> Unit,
     onOpenSettings: () -> Unit,
+    captionsOn: Boolean?,
+    onToggleCaptions: () -> Unit,
 ) {
     Row(
         Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(horizontal = 4.dp),
@@ -121,6 +126,18 @@ private fun BoxScope.TopBar(
             }
         }
         if (autoplay != null) AutoplaySwitch(autoplay, onSetAutoplay)
+        if (captionsOn != null) {
+            // As in YouTube: filled while captions show, outlined while they're off.
+            IconButton(onClick = onToggleCaptions) {
+                Icon(
+                    painterResource(if (captionsOn) R.drawable.ic_closed_caption else R.drawable.ic_closed_caption_off),
+                    contentDescription = stringResource(
+                        if (captionsOn) R.string.player_captions_turn_off else R.string.player_captions_turn_on,
+                    ),
+                    tint = Color.White,
+                )
+            }
+        }
         IconButton(onClick = onOpenSettings) {
             Icon(
                 painterResource(R.drawable.ic_settings),

@@ -169,8 +169,8 @@ data class AudioStream(val url: String, val itag: Int, val container: Container,
 | Subscriptions | Room `feed_videos` (§5.4) | Its own tab. A row of subscribed channels (avatar and name) with **All** (the subscriptions page), then the feed as full-width cards. Refreshes when the tab becomes visible; pull to refresh forces all. |
 | Search | NewPipe `SearchExtractor` + suggestions | Opened from Home's search pill and the search icon of Subscriptions (a browse page with a back arrow, not a tab). Filters: videos/channels/playlists, sort, duration. Paging 3. |
 | Channel | `ChannelInfo` + tabs (videos, shorts, playlists) | Subscribe button (local). |
-| Playlist | `PlaylistInfo` | Tapping a video plays the playlist from it (§7.4). "Download all" (v1.1). |
-| Video detail | `StreamInfo` | Player, title/meta, description, chapters, related, **Download** button. While the queue plays a playlist, a playlist card ("Next: …", name · `4/123`) sits under the actions; it opens the playlist panel under the player (§7.4). |
+| Playlist | `PlaylistInfo` | Laid out like YouTube's: a dark header (always dark, over the blurred thumbnail) with the thumbnail, name, uploader, count, description and a row of **Play** (white pill), **Save to library** and **Share** (the URL through the share sheet). The top bar is see-through over the header and turns solid with the name once the header scrolls away. **Play**, or a tap on a video, plays the playlist from there and opens the video page with the playlist panel open (§7.4). **Save to library** pages through the whole playlist (`BrowseRepository.allPlaylistVideos`, built on `collectPlaylistVideos`, pure and unit-tested, at most 5,000 videos) and creates a local playlist of the same name holding them (`LocalPlaylistRepository.createWith`, one transaction); it is a copy and does not follow later changes. "Download all" (v1.1). |
+| Video detail | `StreamInfo` | Covers the screen like YouTube's watch page: no bottom nav or mini player (§8). Player, title/meta, description, chapters, related, **Download** button. While the queue plays a playlist, a playlist card ("Next: …", name · `4/123`) sits under the actions; it opens the playlist panel under the player (§7.4). |
 | Downloads | Room `downloads` table | Progress, pause/resume/cancel, play offline. |
 | Library | Room | Recent history, subscriptions, local playlists; "See all" pages for history and subscriptions, a page per local playlist (§5.4). |
 | Settings | DataStore | Default quality (Wi-Fi/mobile), download location/format, background-play behavior, theme. |
@@ -191,7 +191,16 @@ Map extractor exceptions to typed errors: `AgeRestricted`, `GeoBlocked`, `Unavai
 
 NewPipe throws `AgeRestrictedContentException` for only some of YouTube's age gates; others (for example `LOGIN_REQUIRED: "Sign in to confirm your age"`) arrive as a plain `ContentNotAvailableException`. `isAgeGate()` maps those to `AgeRestricted` by YouTube's English wording (the status alone also covers private videos). YouTube words the reason in the app's language, so in other languages these still show as unavailable.
 
-The player shows the same messages (M6). A video that fails to resolve in the service throws `ResolveException`, whose message carries the error kind as a code (`PlaybackErrors`): a `PlaybackException` reaches controllers as a bundle that keeps only its cause's class name and message, so the typed error can't travel otherwise.
+#### Bot checks
+
+YouTube's bot checks come in two kinds, and `BotCheck(captchaUrl)` tells them apart:
+
+- **reCAPTCHA** (`ReCaptchaException`, `captchaUrl` set). YouTube redirects a flagged request to Google's challenge page (`google.com/sorry/…`), which answers HTTP 429. `OkHttpNewPipeDownloader` throws with that page's URL, or with `https://www.youtube.com/` when the 429 didn't come from it (a flagged network gets redirected there too). Error states and the player show an **I'm not a bot** button. It opens `BotCheckActivity`, which shows the page in a WebView that uses the extractor's User-Agent. When the WebView leaves the challenge page, the activity keeps the `GOOGLE_ABUSE_EXEMPTION` cookie and the jar cookies that come with it, from the `google_abuse` query parameter or the cookie jar (`BotCheck.solvedCookies`). It then returns OK, and the caller retries. `BotCheckCookies` holds those cookies in memory only, and `OkHttpNewPipeDownloader` adds them to every request to a `youtube.com` host. A Cookie value that the extractor sets itself wins over them. The WebView's own cookies and storage are cleared when the activity finishes. The activity isn't exported, and it loads only an https challenge page or YouTube (`BotCheck.challengeUrl`).
+- **"Sign in to confirm you're not a bot"** (`SignInConfirmNotBotException`, `captchaUrl` null). Only a Google account gets past it, and the app has none (§1.2). The message suggests trying later or on another network. There is no button.
+
+The helpers in `BotCheck` are pure and unit-tested.
+
+The player shows the same messages (M6). A video that fails to resolve in the service throws `ResolveException`, whose message carries the error kind as a code (`PlaybackErrors`; a solvable bot check also carries its challenge URL): a `PlaybackException` reaches controllers as a bundle that keeps only its cause's class name and message, so the typed error can't travel otherwise.
 
 ---
 
@@ -207,7 +216,7 @@ Everything is local: there is no account and nothing leaves the device apart fro
 
 ### 5.5 Video actions in lists
 
-Every video row and card has a ⋮ menu: **Play next**, **Add to queue** (§7.4) and **Save to playlist** (§5.4). The video page has **Download · Save** (and **Queue · n** while several videos are queued) plus **Subscribe** in its channel row; the channel page has **Subscribe** in its header. The menu, the save dialog and the queue sheet are hosted once by the nav host (`LibraryActionsViewModel`) and reached through `BrowseActions`.
+Every video row and card has a ⋮ menu: **Download** (§6.2), **Play next**, **Add to queue** (§7.4) and **Save to playlist** (§5.4). The menu only knows the row's `VideoSummary`, so **Download** opens the download sheet at once with a spinner while `MenuDownloadViewModel` loads the video's streams (an error shows in the sheet with Retry, and a bot-check button when one applies), then shows the same options as the video page. The video page has **Download · Save** (and **Queue · n** while several videos are queued) plus **Subscribe** in its channel row; the channel page has **Subscribe** in its header. The menu, the save dialog and the queue sheet are hosted once by the nav host (`LibraryActionsViewModel`) and reached through `BrowseActions`.
 
 ## 6. Downloads with ffmpeg
 
@@ -222,7 +231,7 @@ For audio downloads the user can pick a format and bitrate YouTube does not serv
 
 ### 6.2 User-facing options
 
-When the user taps **Download**, a bottom sheet offers:
+When the user taps **Download** (on the video page, or in a video's ⋮ menu, §5.4), a bottom sheet offers:
 
 - **Video**: each available resolution/fps (e.g. 2160p60, 1440p, 1080p60, 1080p, 720p, 480p, 360p, 240p, 144p), showing the codec (AV1 / VP9 / H.264) and the estimated size. The best audio stream is muxed in automatically.
   - Output container: MP4 (H.264/AV1 + AAC/Opus) or MKV/WebM (VP9/AV1 + Opus). The app picks a compatible container automatically, and the user can override it in Settings.
@@ -230,7 +239,16 @@ When the user taps **Download**, a bottom sheet offers:
   - *Original* (no re-encode): M4A/AAC ~128 kbps or WebM/Opus ~50/70/160 kbps, whatever the source offers. Fast, lossless.
   - *Converted*: MP3 (128/192/256/320 kbps), AAC/M4A (96/128/192/256 kbps), Opus (64/96/128/160 kbps). Transcoded by ffmpeg. The UI notes that upsampling above the source bitrate does not add quality.
 - **Save to** (M9): the download playlist the file goes into, an existing one or a new one. Since M10 a playlist is required (§6.8).
-- Options: embed thumbnail as cover art (audio), embed metadata (title, artist=channel, date), save subtitles (v1.1).
+- **Captions** (M11, video only): one of the video's caption tracks to embed, or None (§16.4). Preselected: the track the player would show while captions are on, else None.
+- Options: embed thumbnail as cover art (audio), embed metadata (title, artist=channel, date).
+- **Playlist batch** (several episodes of a YouTube playlist at once):
+  - On a playlist page, a long-press on an episode starts selecting it (haptic tick). The top bar becomes ✕ · "N selected" · Clear, and a bottom bar shows **Download (N)**. The header's Play / Save / Share are disabled meanwhile.
+  - A tap toggles an episode; removing the last one ends the selection. A long-press on another episode selects every loaded episode between it and the last long-pressed one (`PlaylistSelection`, pure, tested). Back or ✕ ends the selection. There is no Select all: ranges cover the loaded pages.
+  - **Download (N)** opens the same sheet, titled "Download N episodes", with one choice for all of them (`batchDownloadChoices`, pure, tested). The episodes' streams aren't loaded, so it lists "Up to 2160p … 144p" in the Settings codec and every audio format, without sizes. Each episode's job then picks its best stream at or below the height, falling back across codecs (`selectVideo`). Captions offer the remembered and the device language; an episode without that language gets none.
+  - Save to preselects the last-used playlist. Episodes that playlist already holds, or that an unfinished download will put there, are skipped, and the row says how many (`alreadyInOrQueued`, pure, tested).
+  - The episodes are queued **in playlist order**, whatever order they were picked in (`DownloadRepository.enqueueAll`), and start in that order (§6.5). File names are not changed: in the download playlist the files sort by name (§6.8), which matches YouTube's order only when the titles carry episode numbers.
+  - The system allows 150 pending jobs per app (§6.5): if the batch doesn't fit in what is free, the options are disabled and the sheet says how many can be queued now.
+- Both entry points share the sheet's logic: `DownloadSheetController` (Save to, caption preselection, the first-download folder grant, enqueue) inside each ViewModel, `DownloadSheetHost` / `DownloadSheetEvents` in the UI, and `downloadChoices` (pure, tested) for the options and defaults.
 - **Defaults** (M6): the sheet lists first, labelled *Default*, the video option the Settings defaults pick (`defaultVideoOption`: the highest height up to `download.defaultVideoHeight`, in `download.preferredVideoCodec` if that height has it, else the most compatible codec; the smallest option if all are taller) and the audio option in `download.defaultAudioFormat` (else the original M4A).
 
 ### 6.3 Shipping ffmpeg
@@ -240,10 +258,10 @@ FFmpegKit, the common Android wrapper, was **retired in 2025** and its prebuilt 
 1. **Build ffmpeg ourselves** with the NDK for `arm64-v8a` and `x86_64` (emulator): `tools/ffmpeg/build.sh` (`ABIS=x86_64 tools/ffmpeg/build.sh` for one ABI).
    - Pinned versions with SHA-256 checks: **ffmpeg 9.1**, **LAME 3.100**, **Opus 1.6.1**, built with **NDK r30** (`30.0.16248370`) for API 37. ffmpeg's tarball must also carry a valid signature from the FFmpeg release signing key (fingerprint `FCF986EA15E6E293A5644F10B4322F04D67658D8`), checked with `gpg` in a throwaway keyring. Sources and intermediates go to `tools/ffmpeg/build/` (git-ignored).
    - Minimal configure: `--disable-everything` plus only what the pipeline uses:
-     - demuxers mov, matroska, mp3, aac, ogg, flac, wav and image (jpeg, png, webp);
+     - demuxers mov, matroska, mp3, aac, ogg, flac, wav, image (jpeg, png, webp) and webvtt (captions, M11);
      - muxers mp4, ipod (m4a), mov, matroska, webm, mp3, ogg, opus, adts, flac;
-     - audio decoders (aac, mp3, opus, vorbis, flac) and the image decoders needed to probe cover art;
-     - encoders `libmp3lame`, native `aac` and `libopus`;
+     - audio decoders (aac, mp3, opus, vorbis, flac), the image decoders needed to probe cover art, and `webvtt`;
+     - encoders `libmp3lame`, native `aac` and `libopus`, plus the subtitle encoders `movtext` (MP4's `mov_text`; configure spells it without the underscore) and `webvtt`;
      - the matching parsers, the bitstream filters `aac_adtstoasc`, `vp9_superframe`, `extract_extradata` and `av1_frame_split`, the filters `aresample`/`aformat`, and the protocols `file` and `pipe` only.
      No network, no swscale, no avdevice, no ffprobe.
    - Result: a 4.2 MB (arm64) or 4.9 MB (x86_64) static, stripped, position-independent executable that depends only on the system `libc` and `libm`.
@@ -288,12 +306,13 @@ Enqueue (UI) ─► DownloadRepository.enqueue: insert(QUEUED) ─► DownloadSc
 DownloadJobService.onStartJob ─► waits for a free slot ─► DownloadEngine.run(id)
   1. Resolve   : fetch fresh stream info (URLs expire); planDownload(streams, spec) picks the streams
   2. Fetch     : ChunkedHttpDownloader → cache/dl/<id>/video-<itag>.part, audio-<itag>.part
+                 (+ captions.vtt when the spec names a caption track, best effort, §16.4)
                  • HTTP Range requests in 10 MB chunks (avoids throttling of large single requests)
                  • video and audio in parallel; resumable: the part file's length is the offset
                  • 403/410 → re-resolve the URLs once, then continue from the offset
                  • 5xx/429 and dropped connections: a few retries with fresh connections
   3. Process   : FfmpegRunner → cache/dl/<id>/output.<ext>, then an `output.done` marker
-                 • mux:  -c copy, container from the codecs (MP4 / WebM / MKV, §6.3)
+                 • mux:  -c copy, container from the codecs (MP4 / WebM / MKV, §6.3); captions as mov_text (MP4) or WebVTT
                  • audio original: -c copy into M4A or Opus
                  • audio convert:  libmp3lame / aac / libopus at the chosen bitrate, cover art if the format can carry it
   4. Export    : copy the output into the user's folder (§6.7) through DocumentFile.createFile +
@@ -318,6 +337,8 @@ Why the app downloads first and does not point ffmpeg at the URLs: ffmpeg's HTTP
 
 - Run downloads as a **JobScheduler user-initiated data transfer (UIDT) job** (`JobInfo.Builder#setUserInitiated(true)`, `RUN_USER_INITIATED_JOBS` permission, network constraint, `setEstimatedNetworkBytes`). This is the platform-recommended mechanism for user-started transfers. It shows a required notification (`setNotification` in `onStartJob`) and is not subject to the time limit that applies to `dataSync` foreground services. Jobs are persisted (`RECEIVE_BOOT_COMPLETED`), so they survive a reboot.
 - One job per download, scheduled right away. A UIDT job can only be scheduled while the app is visible, so the concurrency cap (`download.maxConcurrent`, default 2) is applied inside `DownloadJobService`: a job waits for a free slot and shows "Queued" meanwhile.
+- Slots go to the **lowest waiting download id** (`nextToRun`, pure, tested). Ids grow with enqueue order, so downloads start in the order they were queued, a playlist batch in its YouTube order, whatever order JobScheduler starts the jobs in. A job waits 0.5 s before competing so jobs scheduled together have all registered. The Downloads tab lists unfinished downloads in that order too.
+- JobScheduler refuses more than **150 pending jobs per app**. `DownloadScheduler.freeSlots()` reports what is left (keeping 10 spare), `schedule` returns false instead of throwing past the limit, and a batch row whose job is refused is left paused, to resume later.
 - **Network loss**: the system stops the job (connectivity constraint) and `onStopJob` returns `true`, so it is rescheduled for when the network is back, without a backoff penalty. Progress is kept in the part files and the status shows "Waiting for network". If a run instead ends with a network error while still running, the job waits up to a minute for a validated network and tries again in the same job, so it doesn't pay a backoff either. Real failures use a linear 30 s backoff.
 - **Pause** sets PAUSED and cancels the job; the part files stay. **Resume** schedules it again. **Cancel** cancels the job and deletes the row and its work folder. A stop from the system's task manager (`STOP_REASON_USER`) counts as a pause.
 - The ffmpeg step also runs inside the job. If the job is stopped mid-process, it re-runs from scratch, because muxing is fast and idempotent.
@@ -367,7 +388,7 @@ Why SAF and not "All files access" (`MANAGE_EXTERNAL_STORAGE`): the folder picke
 
 Why a fixed folder: every download is in one predictable place that the user, a file manager and other media players can find, organised by playlist. The cost is that downloads can't go to an SD card.
 
-Offline playback: the Downloads screen passes the stored document Uri to `PlaybackService` through `MediaItem.RequestMetadata.mediaUri`. The service plays it with a local data source, and only accepts a Uri that lies inside a granted download folder, because the service is exported and must not open arbitrary content Uris for other apps. It plays in the background like any other item.
+Offline playback: the Downloads screen passes the stored document Uri to `PlaybackService` through `MediaItem.RequestMetadata.mediaUri`. The service plays it with a local data source, and only accepts a Uri that lies inside a granted download folder, because the service is exported and must not open arbitrary content Uris for other apps. "Inside" means the granted tree Uri itself or a document under it (`isUnderGrantedTree`, pure, tested), not a bare string prefix. The check also covers a Uri a controller puts in the item's `localConfiguration`, which survives IPC: `playableItem` rebuilds every incoming item from its id, metadata and a Uri it checked, so a controller can't set a Uri, MIME type or DRM license URL of its own. Only the queue's own `freetube://video/<id>` placeholder passes, and its id is validated. It plays in the background like any other item.
 
 ### 6.8 Download playlists (M9)
 
@@ -486,6 +507,7 @@ Download/FreeTube/                        ← the granted folder (§6.7)
 - **`PlaybackService : MediaSessionService`** owns one `ExoPlayer` and one `MediaSession`. It is declared with `android:foregroundServiceType="mediaPlayback"` and needs these permissions: `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `WAKE_LOCK`. The media notification is exempt from `POST_NOTIFICATIONS`, so playback never asks for it (downloads do, §9). The service builds the player with decoder fallback on (`DefaultRenderersFactory.setEnableDecoderFallback(true)`), so a hardware decoder that fails to start falls back to the next one. That fallback only covers decoders that fail to *start*. A decoder that starts and then fails while decoding (`ERROR_CODE_DECODING_FAILED`, for example the emulator's `c2.goldfish.*` decoders without a host GPU, or a broken hardware decoder on a phone) is added to `FailedDecoders` for the rest of the process. The service then prepares the item again at the same position; the renderers' `MediaCodecSelector` leaves failed decoders out, so the next decoder for the format (usually Android's software one) takes over. A decoder fails this way only once: if it is the only one for the format, it is kept and its error shows. While in-app logging is on (§15), the service also attaches Media3's `EventLogger` to the player.
 - The UI talks to the player **only through a `MediaController`** (`PlayerConnection`, connected in `MainActivity.onStart` and released in `onStop`). The Activity never owns the player. That is what lets playback survive the Activity being destroyed, the screen turning off and the app being swiped from recents (configurable).
 - Media3 automatically posts the media notification and starts and stops the foreground state while the player is playing. Lock-screen, Bluetooth and headset controls come from the `MediaSession`.
+- The session loads its artwork (notification, lock screen, Bluetooth) through the app's Coil `ImageLoader` (`CoilBitmapLoader`, wrapped in Media3's `CacheBitmapLoader`), so a thumbnail the app has shown comes from Coil's disk cache: a downloaded file playing offline keeps its artwork. Artwork embedded in the file, and non-http(s) Uris, go to Media3's `DataSourceBitmapLoader`.
 
 ### 7.2 Keep playing with the screen off: checklist
 
@@ -494,6 +516,7 @@ Download/FreeTube/                        ← the granted folder (§6.7)
 | Process stays alive | Foreground `mediaPlayback` service (Media3 handles `startForeground`). |
 | CPU and Wi-Fi stay awake | `player.setWakeMode(C.WAKE_MODE_NETWORK)` (holds partial wake lock + Wi-Fi lock while playing). |
 | Audio focus | `setAudioAttributes(AudioAttributes(USAGE_MEDIA, AUDIO_CONTENT_TYPE_MOVIE), handleAudioFocus = true)`. |
+| Screen stays on while watching | `VideoPlayer` applies `Modifier.keepScreenOn()` while the player `isPlaying`, so the display timeout doesn't turn the screen off mid-video. Paused, ended or left: the normal timeout applies. The mini player and background audio don't keep the screen on. |
 | Headphones unplugged | `setHandleAudioBecomingNoisy(true)`. |
 | Background mode | User setting with two values, applied when the UI goes to the background or the screen turns off (`ProcessLifecycleOwner` `ON_STOP`) and reversed on `ON_START`:<br>• **Audio only** (default, saves data): disable the video track with `trackSelectionParameters.setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)`. ExoPlayer stops fetching video segments and plays audio only.<br>• **Keep video**: change nothing. ExoPlayer **keeps downloading and decoding video segments with the screen off**, so the picture is there immediately, without rebuffering, when the user returns. The wake and Wi-Fi locks from `WAKE_MODE_NETWORK` keep the loading going. The video surface is detached while not visible, which ExoPlayer handles. |
 | Swipe from recents | `onTaskRemoved`: keep playing if the setting allows, otherwise `stopSelf()` when paused. |
@@ -528,7 +551,8 @@ The `MediaSession` playlist is the queue. `MediaItem.mediaId = videoId`, and `Me
 **Playlists.** A queue started from a playlist carries it as the player's **playlist metadata** (`QueueSource`, `PlaylistContext`: title = name, artist = uploader, extras with the YouTube URL and video count; no URL for a local playlist). The service and every controller see the same context, so no custom command is needed.
 - *Play* of a video that isn't in a playlist queue leaves the playlist, as in YouTube: it replaces the queue and clears the metadata. *Play next* and *Add to queue* still add to it. *Play files* clears it, and so does the service when the queue becomes empty.
 - **Continuation**: the UI queues only the pages it loaded. When the current item is within `PLAYLIST_PREFETCH_ITEMS` (3) of the end of a YouTube playlist queue, `PlaybackService` pages the playlist (`BrowseRepository.playlist` / `playlistPage`, cursor kept in memory, reset when the playlist metadata changes) and appends the videos not queued yet (`pickPlaylistAppend`, pure, unit-tested; live streams and Shorts in the playlist stay). It runs in the service, so a long playlist goes on with the screen off.
-- **Video page**: while this page's video plays in a playlist queue, the Queue button gives way to a playlist card (`PlaylistCard`: next video, name · position from `playlistPosition`). Tapping it shows `PlaylistPanel` under the player in place of the details: name, position, uploader, × (or Back) to collapse, repeat (off → playlist → this video) and shuffle (the player's own modes), and the queue with the current video highlighted; tapping a video plays it, ⋮ opens the video menu.
+- **Video page**: while this page's video plays in a playlist queue, the Queue button gives way to a playlist card (`PlaylistCard`: next video, name · position from `playlistPosition`). Tapping it shows `PlaylistPanel` under the player in place of the details. The panel is a sheet with rounded top corners and a drag handle, holding the name, position, uploader, × (or Back, or dragging the header down) to collapse, repeat (off → playlist → this video) and shuffle (the player's own modes), and the queue with the current video highlighted and marked with a now-playing badge on its thumbnail; tapping a video plays it, ⋮ opens the video menu.
+- **Starting from a playlist page** (YouTube or local: Play, Play all or a tapped video) opens the video page with the panel open, as YouTube does (`BrowseActions.openPlaylistVideo`, `VideoRoute.showPlaylist`). The panel slides up once the item is current (`VideoRoute.slidePlaylistIn`, also when it is opened from the card); a page that follows the playlist shows it in place, without sliding again.
 - **The page follows the playlist**: when the current item moves on from the video this page shows (auto-advance, previous/next, a tap in the panel), the page is replaced by the new video's page (`BrowseActions.replaceVideo`, which pops the current video page; `VideoRoute.showPlaylist` keeps an open panel open), so Back returns to where the playlist was opened. Without a playlist, only previous/next open the new page, as before. Full screen follows the route's video id, so a following page stays full screen while it loads.
 
 **Auto-play** (M6, setting `playback.autoplayRelated`, off by default): when the queue plays to its end, the service appends the first related video of the last item that is neither live nor a Short nor already queued (`pickAutoplayNext`), and the `onTimelineChanged` rule above plays it. It runs in the service, so it also works with the screen off. Downloaded files don't trigger it (they play offline). The queue is not kept across process death.
@@ -545,7 +569,9 @@ The sleep timer lives in `PlaybackService`, so it fires with the screen off. Cho
 ## 8. UI/UX notes
 
 - Bottom nav, laid out like YouTube's: **Home**, **Subscriptions**, **Downloads**, **You** (the Library), plus **Logging** while in-app logging is on (M8, §15). A hairline on top, no selection pill; the selected tab's icon is filled. There is no Shorts tab. Search opens from Home's search pill and the top bar of Subscriptions (`SearchRoute`, registered with the browse pages); Settings is reached from the top bar.
-- A persistent **mini-player** above the bottom nav, bound to `PlayerConnection` state. It is hidden on the page of the video that is playing; tapping it opens that page in the current tab.
+- A persistent **mini-player** above the bottom nav, bound to `PlayerConnection` state; tapping it opens the playing video's page in the current tab.
+- Video pages cover the screen like YouTube's watch page: the bottom nav and the mini player are hidden on every `VideoRoute`. Back returns to the page that opened it.
+- A video page whose details can't load (offline, say) while its video plays, typically a downloaded file opened from the mini player, still shows the player (`PlayerWithoutDetails`): the title and channel from the queue item's metadata, then the error with Retry. A retry keeps the player; the full page replaces it once the details load.
 - Player controls (`VideoPlayer`, laid out like YouTube's). A tap shows or hides them; they hide 3 s after the last interaction while playing.
   - **Top**: a chevron (back on the video page, out of full screen in full screen), the sleep-timer chip while a timer runs, the **autoplay** switch (the `playback.autoplayRelated` setting, §7.4) and a **gear**. The gear opens `PlayerSettingsSheet` with Quality, Playback speed (0.25×–2×, `Player.setPlaybackSpeed`) and Sleep timer (§7.5).
   - **Middle**: previous, play/pause and next. Previous and next go through the queue and dim when unavailable. When they change the item, the page opens the new video's page.
@@ -581,6 +607,9 @@ The sleep timer lives in `PlaybackService`, so it fires with the screen off. Cho
   <intent-filter><action android:name="androidx.media3.session.MediaSessionService" /></intent-filter>
 </service>
 
+<!-- YouTube's reCAPTCHA bot check in a WebView (§5.3). -->
+<activity android:name=".ui.botcheck.BotCheckActivity" android:exported="false" />
+
 <service android:name=".download.DownloadJobService"
     android:permission="android.permission.BIND_JOB_SERVICE"
     android:exported="false" />
@@ -602,7 +631,7 @@ No storage permission goes in the manifest: access to the download folder is gra
 
 ### 9.1 Release build (M6)
 
-- R8 shrinks and optimizes the whole app (`optimization { enable = true }`, AGP 9 DSL). Keep rules are in `app/src/main/keepRules/rules.keep`: Rhino (NewPipe runs YouTube's player JavaScript with it, and it loads parts of itself by reflection) and NewPipe's relative-date patterns (loaded by class name). Everything else ships its own consumer rules.
+- R8 shrinks and optimizes the whole app (`optimization { enable = true }`, AGP 9 DSL). Keep rules are in `app/src/main/keepRules/rules.keep`: Rhino (NewPipe runs YouTube's player JavaScript with it, and it loads parts of itself by reflection) NewPipe's relative-date patterns (loaded by class name), and the fields of protobuf-lite messages (protobuf-javalite, which NewPipe uses for playlist continuations, reads them by name and ships no rules; without them every YouTube playlist fails with `NoSuchFieldException: browseId_`). Everything else ships its own consumer rules.
 - Signing: if a gitignored `keystore.properties` exists at the root (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`), the release is signed with it; otherwise `assembleRelease` produces an unsigned APK (`app-release-unsigned.apk`) to sign with `apksigner`.
 - R8 problems surface only at runtime: after changing keep rules or dependencies, install a release build and play a video (that exercises the extractor and Rhino).
 
@@ -616,6 +645,8 @@ No storage permission goes in the manifest: access to the download folder is gra
 | `playback.backgroundMode` | AUDIO_ONLY (disable video track when not visible); KEEP_VIDEO keeps loading video with the screen off |
 | `playback.keepPlayingOnTaskRemoved` | true |
 | `playback.autoplayRelated` | false |
+| `playback.captionsEnabled` | false (M11: captions on for every video, toggled by the CC button, §16.3) |
+| `playback.captionLanguage` | unset = the device language (M11: the language last picked in the Captions menu) |
 | `download.folderUri` | unset (the grant flow runs on first download). Since M10 always the tree Uri of `Download/FreeTube` (§6.7) |
 | `download.defaultVideoHeight` | 1080 |
 | `download.preferredVideoCodec` | H264 (max compatibility) |
@@ -630,6 +661,7 @@ No storage permission goes in the manifest: access to the download folder is gra
 | `sponsorblock.server` | `https://sponsor.ajay.app` |
 | `ui.theme` | SYSTEM |
 | `debug.loggingEnabled` | false (M8: records the app's logs and shows the Logging tab, §15) |
+| `debug.loggingLevel` | INFO (lowest level recorded: lines below it aren't kept; §15.1) |
 
 ---
 
@@ -657,6 +689,7 @@ No storage permission goes in the manifest: access to the download folder is gra
 | M8 ✅ | In-app logs (§15): *Record app logs* setting, `LogCollector`, `EventLogger` in the player, Logging tab, share as a file | With logging on, the Logging tab shows a playing video's `EventLogger` lines and the `FreeTube` line behind a failed video; filtering by level and text works; a shared file opens in another app, with stream URLs redacted; turning logging off hides the tab and stops the logcat process. Checked on an R8 release build too. Done 2026-12-17 on the Android 17 emulator, debug and R8 release builds: turning logging on added the Logging tab and started a `logcat` child process; playing a video showed its `FreeTube` resolve line and `EventLogger` lines through to `ENDED`; level and text filters narrowed the list; Share opened the share sheet with the exported file (header plus lines); a link opened from the Logging tab opened in Home; turning logging off hid the tab and ended the `logcat` process. Redaction is covered by unit tests (no stream URL was logged in these runs). |
 | M9 ✅ | Download playlists (§6.8): **Save to** in the download sheet, one folder per playlist, a folder scan merged with Room, playlist pages with Play all / Shuffle, rename, move and delete | A download into a new playlist creates `<folder>/<name>/` holding the file. The tab lists the playlists, including pre-M9 `Video/`/`Audio/` folders and a file copied in with a file manager. Play all plays a playlist in natural order with the screen off. Rename, move and delete work and survive a rescan and an app restart. The Room v4 migration passes `MigrationTest`. Done 2026-12-17 on the Android 17 emulator, debug build: granting the M4-era `Download/FreeTube` listed its `Audio/` and `Video/` folders as playlists; a folder made with `adb` (a file manager's stand-in) showed its 3 media files in natural order (#1, #2, #10) and ignored a `.txt`; Play all queued them in that order and kept playing with the screen asleep; an MP3 into the new playlist "Zoo clips" created that folder, with `downloads.playlist` set (database version 4); the sheet warned "already in this playlist" and preselected the last playlist; rename (the row followed its file into the renamed folder), move to another playlist, delete file and delete playlist all changed the folder tree; a loose file showed as Unsorted, last; all of it held after a force-stop and restart; files without a video id were not recorded in history. `MigrationTest` (1→4, 2→4, 3→4) passes on the emulator. |
 | M10 ✅ | Fixed download folder (§6.7): downloads only to `Download/FreeTube/<playlist>`. The app creates the folder and opens the picker in it, refuses any other folder, and requires a playlist for every download | A fresh install grants `Download/FreeTube` with *Use this folder* + *Allow*. Picking another folder is refused. An install set to another folder is asked to grant `Download/FreeTube`, and its old files stay playable under Earlier folder. Every new download lands in `Download/FreeTube/<playlist>/`. A playlist with unfinished downloads can't be deleted. Done 2026-12-17 on the Android 17 emulator, debug build, upgrading an M9 install set to `Download/Old`: the Downloads tab said "No access to Download/FreeTube" and listed the old file under Earlier folder, which still played; Grant access created the missing `Download/FreeTube` with the file API (the fallback wasn't needed) and opened the picker inside it; picking `Download/Old` was refused with the explanation; *Use this folder* + *Allow* then granted it. The sheet's options stayed disabled until a playlist was chosen, and with no playlists the row opened New playlist directly; the download landed in `Download/FreeTube/Zoo/`. Deleting Zoo while a download into it waited for the network was refused, and went through after that download was canceled. Settings shows the fixed path. |
+| M11 ✅ | Captions (§16): CC button and Captions menu in the player, remembered across videos; one track embedded in video downloads | CC turns captions on and off; the gear's Captions menu lists people-made and auto-generated tracks; the choice holds on the next video and after a restart, with the screen off and in full screen; a video download embeds the chosen track, which plays offline. Done 2026-12-19 on the Android 17 emulator, debug and R8 release builds: a TED talk resolved 41 tracks; CC showed "Captions on: English" and the text moved above the controls while they showed; the menu listed the languages by name in the app's language, auto-generated ones marked; English (auto-generated) rendered as roll-up lines; full screen kept clear of the system bars; after reinstalling the debug build, after a force-stop of the release build and on another video, captions came back on by themselves; a 720p H.264 download with English (auto-generated) carried a `mov_text` track tagged `eng` without the roll-up repeats (ffprobe), and played offline with captions on; playback continued with the screen off. WebM and MKV muxing with WebVTT checked on the device's ffmpeg. |
 
 ---
 
@@ -673,6 +706,7 @@ No storage permission goes in the manifest: access to the download folder is gra
 | User revokes folder access | Check the grant before each export; keep the file in cache and ask the user to grant `Download/FreeTube` again (§6.7). |
 | A phone maker's build refuses to let apps create `Download/FreeTube` | The grant flow falls back to the picker at `Download/` and asks the user to create the folder with *New folder* (§6.7 point 1). |
 | Scanning large playlist folders is slow on some documents providers (SD cards, cloud) | One `DocumentsContract` child query per folder with only the needed columns, results cached in memory, and rescans only on resume, completion and app changes (§6.8). |
+| YouTube starts requiring a PO token for caption (timedtext) URLs | `YoutubeExtractorSmokeTest` downloads a people-made and an auto-generated track; a caption track that fails to load ends the text track (side-loaded) or is left out of a download, never failing playback or the download. |
 | Logs reveal what the user watched, or stream URLs that carry their IP address | Logging is off by default and logs stay in memory; nothing leaves the device unless the user shares it. The app's own log lines never include stream URLs, and an export redacts the stream URLs that library messages contain (§15.4). |
 
 Decisions (resolved 2026-12-16):
@@ -715,14 +749,15 @@ Decisions (resolved 2026-12-16):
 
 ## 15. In-app logs (M8)
 
-In-app logs let a user, or a developer with the phone but no adb, see why playback, extraction or a download failed. Logging is off by default. Settings → **Diagnostics** → *Record app logs* (`debug.loggingEnabled`, §10) turns it on. The switch's summary says that logs stay on the device unless the user shares them.
+In-app logs let a user, or a developer with the phone but no adb, see why playback, extraction or a download failed. Logging is off by default. Settings → **Diagnostics** → *Record app logs* (`debug.loggingEnabled`, §10) turns it on. The switch's summary says that logs stay on the device unless the user shares them. While it is on, a **Recording level** choice below it (`debug.loggingLevel`, default Info) sets the lowest level recorded: at Warning, only Warning, Error and Fatal lines are kept.
 
 ### 15.1 Capture
 
 - **Source: the app's own logcat.** logd gives an app its own UID's lines without `READ_LOGS`. `LogcatSource` runs `logcat -v threadtime -T 5000` (streaming, not `-d`) through `ProcessBuilder` on the injected `@IoDispatcher`. Behind the `LogSource` interface, tests use a fake. `-T` makes logcat first print the most recent lines the device buffer still holds for the app. So lines from before logging was turned on show up too, as does a crash from the previous run if the buffer hasn't dropped it yet.
+- **Recording level:** `logcatArgs(minLevel, backlog)` (pure, unit-tested) adds the filterspec `*:<letter>`, so logcat drops lower lines itself, backlog included. `LogCollector` also drops parsed lines below the level, so the rule holds for any `LogSource`. `start(level)` at a new level restarts reading: the buffer is emptied and logcat's backlog is read again at that level, so lowering it brings back lower lines the device buffer still holds.
 - **Parsing:** `parseLogcatLine()` (pure, unit-tested) turns a `threadtime` line (`MM-DD HH:MM:SS.mmm PID TID L TAG: message`) into `LogEntry(time, pid, tid, level, tag, message)`. Logcat prints each line of a multi-line message (such as a stack trace) with its own header, so there are no continuation lines. Lines that don't parse, such as logcat's `--------- beginning of …` banners, are dropped.
 - **Buffer:** `LogCollector` (`@Singleton`, `core/logging/`) keeps the last **5,000** entries in memory. It publishes them as a `StateFlow<List<LogEntry>>` in batches, at most every 250 ms, so a burst of lines doesn't recompose the screen once per line. Nothing is written to disk, except an export the user shares (§15.4).
-- **Lifecycle:** `FreeTubeApp` watches the setting from an app-wide coroutine and calls `start()` and `stop()`.
+- **Lifecycle:** `FreeTubeApp` watches both settings from an app-wide coroutine and calls `start(level)` and `stop()`.
   - Collection runs for as long as the process lives with the setting on, also with the screen off. The reader blocks on a pipe, so it holds no wake lock and costs nothing while nothing is logged.
   - `stop()` destroys the logcat process and empties the buffer. As with ffmpeg (§6.3), killing the process closes its pipe, so a read that throws after a stop counts as cancellation, not as an error.
   - **Clear** on the Logging tab only empties the buffer. New lines keep coming.
@@ -735,7 +770,7 @@ In-app logs let a user, or a developer with the phone but no adb, see why playba
   - NewPipe
   - crashes (`AndroidRuntime`)
   - system messages about the app's UID
-- **Player events:** while the setting is on, `PlaybackService` adds Media3's `EventLogger` to the player as an analytics listener, and removes it when the setting goes off. It logs state changes, track selections, load errors with their HTTP status, and decoder initialization. It is verbose, so it runs only while logging is on.
+- **Player events:** while the setting is on and the recording level is Debug or lower, `PlaybackService` adds Media3's `EventLogger` to the player as an analytics listener, and removes it otherwise. It logs at debug level, so at higher levels it would only produce lines that are dropped. It logs state changes, track selections, load errors with their HTTP status, and decoder initialization. It is verbose, so it runs only while logging is on.
 - **`FreeTube` lines at key points**, through the same `java.util.logging` logger as §5.3. This keeps `DownloadEngine` free of Android calls and works in JVM tests. These lines are written whether or not the setting is on, so `adb logcat -s FreeTube` shows them too:
   - the `PlaybackPlan` chosen for a video: kind, codec family, heights and audio track
   - each playback error with its error code and HTTP status, each re-resolve after a 403 (`ForbiddenRetries`), and each queue item skipped because it can't be resolved
@@ -756,7 +791,7 @@ In-app logs let a user, or a developer with the phone but no adb, see why playba
   - The selection lives in the ViewModel, keyed by line id. Lines that leave the buffer or the filter drop out of it.
 - The top bar has:
   - **Select lines** (see above)
-  - a **minimum level** (Verbose, Debug, Info, Warn, Error; default Debug)
+  - a **minimum level** (Verbose, Debug, Info, Warn, Error; default Debug). It only filters what is shown; lines below the recording level (§15.1) were never kept
   - a **search** box, matching tag or message, case-insensitive
   - **Clear**
   - **Share**
@@ -767,4 +802,38 @@ In-app logs let a user, or a developer with the phone but no adb, see why playba
 - **Share** writes the selected lines (in selection mode) or else the lines the current filter shows to `cache/logs/freetube-logs-<yyyyMMdd-HHmmss>.txt`, deleting older exports first. It sends the file with `ACTION_SEND` (`text/plain`) through `FileProvider` (`${applicationId}.fileprovider`, path `logs/` in the cache, §9), with a read grant.
   - The file starts with a header: app version, Android version and device model.
   - The logs go as a file, not `EXTRA_TEXT`, because 5,000 lines exceed the binder transaction limit.
-- **Redaction:** library messages (Media3, OkHttp) can contain stream URLs. These carry the device's IP address and must not be persisted (CLAUDE.md). `redactStreamUrls()` (pure, unit-tested) replaces the path and query of every `*.googlevideo.com` URL in an export or a copy with `…`. App log lines that carry a foreign exception's message go through it too. The screen shows lines unredacted, since they stay in memory.
+- **Redaction:** library messages (Media3, OkHttp) can contain stream URLs. These carry the device's IP address and must not be persisted (CLAUDE.md). `redactStreamUrls()` (pure, unit-tested) replaces the path and query of every `*.googlevideo.com` URL, and the query of caption URLs (`youtube.com/api/timedtext`, signed, §16), in an export or a copy with `…`. App log lines that carry a foreign exception's message go through it too. The screen shows lines unredacted, since they stay in memory.
+
+---
+
+## 16. Captions (M11)
+
+YouTube-style captions in the player: a **CC** button in the top bar, a **Captions** page in the gear sheet, and the choice remembered for the next videos. Video downloads can embed one track.
+
+### 16.1 Tracks
+
+- NewPipe lists each video's caption tracks (`StreamInfo.subtitles`), people-made and auto-generated ("asr"). Since v0.27 it lists them only as TTML, but YouTube's timedtext URL serves WebVTT with `fmt=vtt`; `fmt` isn't one of the signed parameters. `vttCaptions` (pure, unit-tested, in `StreamInfoMapper`) rewrites the URL and keeps one track per language and kind as `CaptionTrack` (`StreamSet.captions`).
+- Caption URLs expire with the stream URLs and are signed: never persist or log them (`redactStreamUrls` covers them, §15.4). They need no PO token today; `YoutubeExtractorSmokeTest` checks that (§13).
+
+### 16.2 Playback
+
+- `planPlayback` puts the tracks in the `Dash`, `AudioOnly` and `Progressive` plans (live plans have none).
+- DASH plans carry them in the self-written manifest (`buildDashManifest`): one text adaptation set per track, `mimeType="text/vtt"`, `lang`, a `Label` with the language's name, a subtitle `Role`, and a single `BaseURL` (no segment index). ExoPlayer fetches the file only while the track is selected.
+- Progressive plans side-load them: `FreeTubeMediaSourceFactory` merges a `SingleSampleMediaSource` per track (`MergingMediaSource`), with load errors treated as the end of the text track.
+- A track's `Format.id` is `Captions.trackId`: `cc:<lang>` for people-made, `asr:<lang>` for auto-generated tracks. It is the only place the kind is carried. Downloaded files' own text tracks have other ids and count as people-made.
+
+### 16.3 Selection and the player UI
+
+- **Which track** (`pickCaptionTrack`, pure, unit-tested): the remembered language (`playback.captionLanguage`), then the device language; within a language a people-made track before an auto-generated one, an exact tag before a primary-subtag match (`en` matches `en-GB`). Otherwise the first people-made track. Auto-generated tracks in another language aren't picked: they are usually the video's spoken language.
+- **`PlaybackService`** applies it once each item's tracks are known (`applyCaptions` on `onTracksChanged`): with `playback.captionsEnabled` on it sets a text `TrackSelectionOverride`, otherwise it disables the text track type. So every item, also one that starts with the screen off, follows the same rule. When an item's tracks are rebuilt (re-resolved after a 403), the override points to tracks that are gone, and the service selects the track with the same id in the new ones.
+- **CC button** (`PlayerControls`, filled while on, hidden when the item has no tracks): turns captions off, or on with the track `pickCaptionTrack` gives (any track if none fits: the user asked for captions). It saves `captionsEnabled` and shows "Captions on: English" / "Captions off" over the player for 2 s.
+- **Gear → Captions**: Off and every track, by language name in the app's language ("Arabic", not NewPipe's native "العربية"), auto-generated ones marked "(auto-generated)". A choice also saves its language.
+- The UI changes the live selection on its `MediaController` (`withCaption`); the service reads the settings only for the next item.
+- **Rendering** (`CaptionOverlay`): the cues from `Player.currentCues` (through `PlayerObservation`), centred near the bottom, above the controls' bottom row while those show. Cue positions are ignored, as YouTube's auto-generated tracks place every cue at the left edge. Text is 5.33 % of the player's height. The style follows Android's caption preferences (colours, edge, typeface, size) when the user turned them on, else white on 75 % black.
+
+### 16.4 Downloads
+
+- `DownloadSpec.Video` stores `captionLanguage` and `captionAuto` (JSON defaults, so older rows still parse). `planDownload` puts the track in `DownloadPlan.Mux.caption`: the same language and kind, else the same language in the other kind; none if the language is gone (logged, not a failure).
+- `DownloadEngine` fetches it to `captions.vtt`, best effort like the cover. Auto-generated tracks go through `cleanAutoCaptionVtt` (pure, unit-tested): YouTube draws them as roll-up captions, so each cue repeats the previous line, words carry inline timing tags and 10 ms cues bridge the lines; other players would show every line twice.
+- `FfmpegCommands.mux` maps it as the third input: `mov_text` in MP4, WebVTT in WebM and MKV, with the ISO 639-2 language (`iso639Language`) and the language's name as title.
+- A downloaded file's caption track plays offline like any other: the CC button and the remembered setting apply to it.

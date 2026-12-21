@@ -11,5 +11,9 @@
 -dontwarn jdk.dynalink.**
 # Relative-date patterns are loaded by class name, per language.
 -keep class org.schabi.newpipe.extractor.timeago.patterns.** { *; }
+# Protobuf-lite messages (playlist continuation params, among others) are read by field name through
+# reflection (MessageSchema), and protobuf-javalite ships no keep rules: without this, YouTube playlists fail
+# with "NoSuchFieldException: browseId_".
+-keepclassmembers class * extends com.google.protobuf.GeneratedMessageLite { <fields>; }
 # JSR-305 annotations are compile-time only.
 -dontwarn javax.annotation.**

@@ -26,6 +26,9 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import io.qbase.freetube.core.model.LinkTarget
 import io.qbase.freetube.core.model.VideoSummary
+import io.qbase.freetube.ui.download.DownloadSheetEvents
+import io.qbase.freetube.ui.download.DownloadSheetHost
+import io.qbase.freetube.ui.download.MenuDownloadViewModel
 import io.qbase.freetube.ui.library.LibraryActionEvent
 import io.qbase.freetube.ui.library.LibraryActionsViewModel
 import io.qbase.freetube.ui.library.SaveToPlaylistHost
@@ -52,7 +55,6 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.navigation
 import androidx.navigation.compose.rememberNavController
-import androidx.navigation.toRoute
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import io.qbase.freetube.player.MediaItems
@@ -99,8 +101,11 @@ import kotlinx.serialization.Serializable
 
 // Browse destinations, available inside every browsing tab.
 @Serializable data object SearchRoute
-/** [showPlaylist]: open with the playlist panel shown (a page that follows the playlist from an open panel). */
-@Serializable data class VideoRoute(val id: String, val showPlaylist: Boolean = false)
+/**
+ * [showPlaylist]: open with the playlist panel shown (started from a playlist page, or following the playlist from
+ * an open panel). [slidePlaylistIn]: the panel slides up when it appears (started from a playlist page).
+ */
+@Serializable data class VideoRoute(val id: String, val showPlaylist: Boolean = false, val slidePlaylistIn: Boolean = false)
 @Serializable data class ChannelRoute(val url: String)
 @Serializable data class PlaylistRoute(val url: String)
 
@@ -164,6 +169,8 @@ fun FreeTubeNavHost(
     }
     // Video menu, save-to-playlist and queue, shared by every screen.
     val libraryActions: LibraryActionsViewModel = hiltViewModel()
+    val menuDownload: MenuDownloadViewModel = hiltViewModel()
+    val menuDownloadState by menuDownload.state.collectAsStateWithLifecycle()
     var menuVideo by remember { mutableStateOf<VideoSummary?>(null) }
     var saveVideo by remember { mutableStateOf<VideoSummary?>(null) }
     var showQueue by remember { mutableStateOf(false) }
@@ -234,11 +241,16 @@ fun FreeTubeNavHost(
                     popUpTo<VideoRoute> { inclusive = true }
                 }
             },
+            openPlaylistVideo = { navController.navigate(VideoRoute(it, showPlaylist = true, slidePlaylistIn = true)) },
         )
     }
     menuVideo?.let { video ->
         VideoActionsSheet(
             video = video,
+            onDownload = {
+                menuVideo = null
+                menuDownload.open(video)
+            },
             onPlayNext = {
                 menuVideo = null
                 libraryActions.playNext(video)
@@ -254,6 +266,17 @@ fun FreeTubeNavHost(
             onDismiss = { menuVideo = null },
         )
     }
+    DownloadSheetEvents(menuDownload.downloadSheet, snackbar)
+    menuDownloadState?.let { download ->
+        DownloadSheetHost(
+            video = download.video,
+            choices = download.choices,
+            controller = menuDownload.downloadSheet,
+            onDismiss = menuDownload::close,
+            error = download.error,
+            onRetry = menuDownload::retry,
+        )
+    }
     saveVideo?.let { video -> SaveToPlaylistHost(video, libraryActions, onClose = { saveVideo = null }) }
     if (showQueue) {
         controller?.let { QueueSheet(it, onOpenVideo = actions.openVideo, onDismiss = { showQueue = false }) }
@@ -266,14 +289,12 @@ fun FreeTubeNavHost(
         contentWindowInsets = if (fullscreen.value || inPip) WindowInsets(0) else ScaffoldDefaults.contentWindowInsets,
         bottomBar = {
             if (fullscreen.value || inPip) return@Scaffold
+            // As YouTube's watch page, a video page covers the whole screen: no mini player, no tabs.
+            if (currentDestination?.hasRoute(VideoRoute::class) == true) return@Scaffold
             Column {
-                // Hidden on the page of the video that is playing: that page shows the full player.
-                val playingPageOpen = backStackEntry?.takeIf { it.destination.hasRoute(VideoRoute::class) }
-                    ?.toRoute<VideoRoute>()?.id
                 controller?.let { player ->
                     MiniPlayerSlot(
                         player = player,
-                        hiddenForVideoId = playingPageOpen,
                         onOpen = { id -> if (MediaItems.isVideoId(id)) actions.openVideo(id) },
                         onOpenQueue = { showQueue = true },
                         onClose = playerConnection::stop,
@@ -370,13 +391,11 @@ fun FreeTubeNavHost(
 @Composable
 private fun MiniPlayerSlot(
     player: Player,
-    hiddenForVideoId: String?,
     onOpen: (String) -> Unit,
     onOpenQueue: () -> Unit,
     onClose: () -> Unit,
 ) {
-    val playingId = rememberPlayerObservation(player).mediaId ?: return
-    if (playingId == hiddenForVideoId) return
+    rememberPlayerObservation(player).mediaId ?: return
     MiniPlayer(player, onOpen = onOpen, onOpenQueue = onOpenQueue, onClose = onClose)
 }
 

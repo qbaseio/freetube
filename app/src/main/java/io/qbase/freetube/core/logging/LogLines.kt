@@ -19,6 +19,14 @@ enum class LogLevel(val letter: Char) {
     }
 }
 
+/**
+ * The logcat command for the app's own log from [minLevel] up (DESIGN.md §15.1): `threadtime` format, the last
+ * [backlog] lines the device buffer holds first, then follow. The `*:<letter>` filterspec makes logcat drop lower
+ * lines itself, backlog included.
+ */
+fun logcatArgs(minLevel: LogLevel, backlog: Int): List<String> =
+    listOf("logcat", "-v", "threadtime", "-T", backlog.toString(), "*:${minLevel.letter}")
+
 /** One logcat line. [id] is given by [LogCollector], in arrival order; [time] is logcat's `MM-DD HH:MM:SS.mmm`. */
 data class LogEntry(
     val time: String,
@@ -60,10 +68,12 @@ fun filterLogs(entries: List<LogEntry>, minLevel: LogLevel, query: String): List
     }
 }
 
-// Stream URLs carry the device's IP address and must not be persisted (DESIGN.md §15.4).
-private val STREAM_URL = Regex("""(https?://[A-Za-z0-9.-]*googlevideo\.com)[^\s"'<>)\]}]*""")
+// Stream and caption URLs are signed and expire, and stream URLs carry the device's IP address: they must not be
+// persisted (DESIGN.md §15.4, §16).
+private val STREAM_URL =
+    Regex("""(https?://(?:[A-Za-z0-9.-]*googlevideo\.com|(?:www\.)?youtube\.com/api/timedtext))[^\s"'<>)\]}]*""")
 
-/** Replaces the path and query of every `*.googlevideo.com` URL with `/…`. */
+/** Replaces the path and query of every `*.googlevideo.com` URL, and the query of caption URLs, with `/…`. */
 fun redactStreamUrls(text: String): String = STREAM_URL.replace(text) { "${it.groupValues[1]}/…" }
 
 /** One entry as an export line, in logcat's own format. */

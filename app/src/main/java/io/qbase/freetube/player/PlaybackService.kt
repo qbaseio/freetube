@@ -12,6 +12,8 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import java.util.Locale
+import androidx.media3.common.Tracks
 import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
@@ -20,6 +22,8 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.util.EventLogger
 import androidx.media3.session.MediaSession
+import androidx.media3.session.CacheBitmapLoader
+import coil3.SingletonImageLoader
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionError
@@ -28,6 +32,7 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import dagger.hilt.android.AndroidEntryPoint
 import io.qbase.freetube.MainActivity
+import io.qbase.freetube.core.logging.LogLevel
 import io.qbase.freetube.core.logging.appLog
 import io.qbase.freetube.core.logging.redactStreamUrls
 import io.qbase.freetube.core.model.Outcome
@@ -71,6 +76,8 @@ class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
     private lateinit var player: ExoPlayer
     private var settings = Settings()
+    /** Whether the current item's captions were set from the settings yet (see [applyCaptions]). */
+    private var captionsApplied = false
 
     /** Re-resolving after HTTP 403s, without looping on an item whose fresh URLs fail too. */
     private val forbiddenRetries = ForbiddenRetries()
@@ -110,6 +117,8 @@ class PlaybackService : MediaSessionService() {
 
         session = MediaSession.Builder(this, player)
             .setCallback(sessionCallback)
+            // Artwork through Coil's cache, so downloaded files keep theirs offline; cached per Uri as by default.
+            .setBitmapLoader(CacheBitmapLoader(CoilBitmapLoader(this, SingletonImageLoader.get(this), scope)))
             .setSessionActivity(
                 PendingIntent.getActivity(
                     this,
@@ -125,7 +134,7 @@ class PlaybackService : MediaSessionService() {
             settingsRepository.settings.collect {
                 settings = it
                 skipper.onSettings(it)
-                applyLogging(it.loggingEnabled)
+                applyLogging(it.loggingEnabled && it.loggingLevel <= LogLevel.DEBUG)
             }
         }
         // Watch history: the position is saved every few seconds while playing, and on pause.
@@ -224,6 +233,7 @@ class PlaybackService : MediaSessionService() {
             skipper.reload()
             // Queued items are resolved only now, so their plan isn't known yet: reset quality for every item.
             applyDefaultQuality()
+            captionsApplied = false
             val previous = historyItem
             historyItem = mediaItem
             if (previous != null && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
@@ -232,6 +242,8 @@ class PlaybackService : MediaSessionService() {
             }
             continuePlaylist()
         }
+
+        override fun onTracksChanged(tracks: Tracks) = applyCaptions(tracks)
 
         override fun onPlaylistMetadataChanged(mediaMetadata: MediaMetadata) {
             playlistPages = null
@@ -302,7 +314,10 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
-    /** Media3's `EventLogger` logs player events only while in-app logging is on (DESIGN.md §15.2): it is verbose. */
+    /**
+     * Media3's `EventLogger` logs player events only while in-app logging is on at Debug or lower (DESIGN.md
+     * §15.2): it is verbose, and logs at debug level, so above Debug its lines would only be dropped.
+     */
     private fun applyLogging(enabled: Boolean) {
         val current = eventLogger
         if (enabled && current == null) {
@@ -398,14 +413,25 @@ class PlaybackService : MediaSessionService() {
 
     /** A controller's item made playable: a granted downloaded file, or a placeholder for [ResolvingMediaSource]. */
     private fun playableItem(item: MediaItem): MediaItem {
-        if (item.localConfiguration != null) return item
-        // A downloaded file: play it only if it lies in a folder the user granted (controllers are untrusted).
-        item.requestMetadata.mediaUri?.let { uri ->
+        // Controllers are untrusted, and a controller's localConfiguration (URI, MIME type, DRM license URL, ...)
+        // survives IPC: never play it as sent. Rebuild the item from its id, metadata and a URI checked here.
+        val uri = item.requestMetadata.mediaUri
+            // An item taken from the session's own queue carries its placeholder; any other URI is a file.
+            ?: item.localConfiguration?.uri?.takeUnless { it.scheme == MediaItems.SCHEME }
+        val playUri = if (uri != null) {
+            // A downloaded file: play it only if it lies in a folder the user granted.
             if (!downloadFolder.isInGrantedFolder(uri)) throw SecurityException("not a downloaded file: $uri")
-            return item.buildUpon().setUri(uri).build()
+            uri
+        } else {
+            require(YoutubeLinks.parseVideoId(item.mediaId) == item.mediaId) { "not a video id: ${item.mediaId}" }
+            MediaItems.videoUri(item.mediaId)
         }
-        require(YoutubeLinks.parseVideoId(item.mediaId) == item.mediaId) { "not a video id: ${item.mediaId}" }
-        return item.buildUpon().setUri(MediaItems.videoUri(item.mediaId)).build()
+        return MediaItem.Builder()
+            .setMediaId(item.mediaId)
+            .setMediaMetadata(item.mediaMetadata)
+            .setRequestMetadata(item.requestMetadata)
+            .setUri(playUri)
+            .build()
     }
 
     private fun saveHistory(item: MediaItem? = player.currentMediaItem, positionMs: Long = player.currentPosition) {
@@ -422,6 +448,30 @@ class PlaybackService : MediaSessionService() {
             .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
             .setMaxVideoSize(Int.MAX_VALUE, resolver.targetHeight(settings))
             .build()
+    }
+
+    /**
+     * Captions (DESIGN.md §16): once the item's tracks are known, show the remembered language if captions are on,
+     * or turn them off. Here and not in the UI, so every item gets the same rule, also one that starts with the
+     * screen off. Later choices come from the controllers. When the item's tracks are rebuilt (re-resolved after a
+     * 403), the override points to tracks that are gone: the same track is selected again in the new ones.
+     */
+    private fun applyCaptions(tracks: Tracks) {
+        val captions = tracks.captionTracks()
+        if (captions.isEmpty()) return
+        val params = player.trackSelectionParameters
+        val stillSelected = params.selectedCaption(captions) != null
+        if (captionsApplied && (stillSelected || params.selectedCaptionId() == null)) return
+        val choice = if (captionsApplied) {
+            captions.firstOrNull { it.choice.id == params.selectedCaptionId() }
+        } else if (settings.captionsEnabled) {
+            pickCaptionTrack(captions.map { it.choice }, settings.captionLanguage, Locale.getDefault().toLanguageTag())
+                ?.let { picked -> captions.first { it.choice == picked } }
+        } else {
+            null
+        }
+        captionsApplied = true
+        player.trackSelectionParameters = params.withCaption(choice)
     }
 
     /**

@@ -1,5 +1,9 @@
 package io.qbase.freetube.ui.screen.video
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -46,16 +50,21 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import io.qbase.freetube.R
-import io.qbase.freetube.ui.download.DownloadSheet
-import io.qbase.freetube.ui.download.rememberFreeTubeFolderGrant
-import io.qbase.freetube.ui.download.rememberNotificationPermissionRequest
+import io.qbase.freetube.ui.download.DownloadSheetEvents
+import io.qbase.freetube.ui.download.DownloadSheetHost
 import io.qbase.freetube.ui.player.VideoPlayer
 import io.qbase.freetube.ui.player.rememberPlayerObservation
 import io.qbase.freetube.core.model.VideoDetail
 import io.qbase.freetube.ui.components.Avatar
 import io.qbase.freetube.ui.components.BrowseActions
 import io.qbase.freetube.ui.components.ExpandableRichText
+import io.qbase.freetube.ui.components.ErrorState
 import io.qbase.freetube.ui.components.FullScreenError
+import io.qbase.freetube.ui.components.LoadingState
+import io.qbase.freetube.core.model.AppError
+import io.qbase.freetube.core.model.Chapter
+import androidx.media3.common.MediaMetadata
+import androidx.compose.foundation.verticalScroll
 import io.qbase.freetube.ui.components.FullScreenLoading
 import io.qbase.freetube.ui.components.SubscribeButton
 import io.qbase.freetube.ui.components.VideoRow
@@ -100,25 +109,42 @@ fun VideoDetailScreen(
     val fullscreen = rememberFullscreen(
         enabled = playingHere || controller?.let { rememberPlayerObservation(it).mediaId } == viewModel.videoId,
     )
+    val currentId = controller?.let { rememberPlayerObservation(it).mediaId }
+    // The details failed to load (offline, for one) while this video plays, typically a downloaded file: the page
+    // still shows the player, and keeps it through a retry.
+    var detailsFailed by remember { mutableStateOf(false) }
+    LaunchedEffect(state) {
+        when (state) {
+            is VideoDetailUiState.Error -> detailsFailed = true
+            is VideoDetailUiState.Loaded -> detailsFailed = false
+            VideoDetailUiState.Loading -> Unit
+        }
+    }
+    val playingWithoutDetails = loaded == null && currentId == viewModel.videoId &&
+        (state is VideoDetailUiState.Error || detailsFailed)
     val sleepTimer by viewModel.sleepTimer.collectAsStateWithLifecycle()
     val (segmentsFor, allSegments) = viewModel.segments.collectAsStateWithLifecycle().value
     // Only this video's segments (the extras may still describe the previous item for a moment).
-    val segments = if (playingHere && segmentsFor == loaded?.detail?.summary?.id) allSegments else emptyList()
+    val shownId = if (playingWithoutDetails) viewModel.videoId else loaded?.detail?.summary?.id?.takeIf { playingHere }
+    val segments = if (shownId != null && segmentsFor == shownId) allSegments else emptyList()
     val inPip = rememberIsInPip()
     val autoplay by viewModel.autoplay.collectAsStateWithLifecycle()
+    val captionLanguage by viewModel.captionLanguage.collectAsStateWithLifecycle()
     val chapters = loaded?.detail?.chapters.orEmpty()
     // Previous / next open the page of the video they skip to, as in YouTube; plain auto-advances don't, unless
     // the queue is a playlist: then the page follows it, in place (DESIGN.md §7.4).
     var followQueue by remember { mutableStateOf(false) }
-    val currentId = controller?.let { rememberPlayerObservation(it).mediaId }
     val playlistState = controller?.let { rememberPlaylistState(it) }
     val inPlaylist = playingHere && playlistState?.playlist != null
     var playlistExpanded by rememberSaveable { mutableStateOf(viewModel.showPlaylistInitially) }
+    // The panel slides up when opened from a playlist page or from the card, not on a page that follows the queue.
+    var slidePanelIn by remember { mutableStateOf(viewModel.slidePlaylistIn) }
     // The item that played last while connected: the page follows only if it showed that item.
     var lastCurrentId by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(currentId) {
         if (currentId == null) return@LaunchedEffect // disconnected (screen off): keep the last item
-        val pageId = loaded?.detail?.summary?.id
+        // Without details the page shows its route's video, which may be playing (a downloaded file, offline).
+        val pageId = loaded?.detail?.summary?.id ?: viewModel.videoId.takeIf { state !is VideoDetailUiState.Loaded }
         val wasHere = pageId != null && lastCurrentId == pageId
         lastCurrentId = currentId
         if (pageId == null || currentId == pageId) return@LaunchedEffect
@@ -150,7 +176,7 @@ fun VideoDetailScreen(
         val observation = rememberPlayerObservation(player)
         // Only for video: audio-only background playback has nothing to show in a window.
         PipEffect(
-            enabled = playingHere && observation.isPlaying && observation.videoHeight > 0,
+            enabled = (playingHere || playingWithoutDetails) && observation.isPlaying && observation.videoHeight > 0,
             player = player,
             isPlaying = observation.isPlaying,
             videoWidth = observation.videoWidth,
@@ -174,6 +200,8 @@ fun VideoDetailScreen(
             isInPip = inPip,
             segments = segments,
             chapters = chapters,
+            captionLanguage = captionLanguage,
+            onCaptionPreference = viewModel::setCaptionPreference,
         )
         return
     }
@@ -185,40 +213,12 @@ fun VideoDetailScreen(
         controller?.let { QueueSheet(it, onOpenVideo = actions.openVideo, onDismiss = { showQueue = false }) }
     }
     val snackbar = remember { SnackbarHostState() }
-    val folderGrant = rememberFreeTubeFolderGrant(viewModel::onFolderPicked)
-    val askNotifications = rememberNotificationPermissionRequest()
-    val queued = stringResource(R.string.download_queued)
-    val folderFailed = stringResource(R.string.download_folder_failed)
-    LaunchedEffect(viewModel) {
-        viewModel.events.collect { event ->
-            when (event) {
-                is VideoDetailEvent.NeedFolder -> folderGrant.request(event.folderExists)
-                VideoDetailEvent.WrongFolder -> folderGrant.refused()
-                VideoDetailEvent.DownloadQueued -> snackbar.showSnackbar(queued)
-                VideoDetailEvent.FolderUnusable -> snackbar.showSnackbar(folderFailed)
-            }
-        }
-    }
-    val saveTarget by viewModel.saveTarget.collectAsStateWithLifecycle()
-    LaunchedEffect(showSheet) { if (showSheet) viewModel.onDownloadSheetOpened() }
+    DownloadSheetEvents(viewModel.downloadSheet, snackbar)
     if (showSheet && loaded != null) {
-        DownloadSheet(
-            videoOptions = loaded.videoDownloads,
-            audioOptions = loaded.audioDownloads,
-            defaultVideo = loaded.defaultVideoDownload,
-            defaultAudio = loaded.defaultAudioDownload,
-            saveTo = saveTarget,
-            onSaveTo = viewModel::selectSavePlaylist,
-            onVideo = {
-                showSheet = false
-                askNotifications()
-                viewModel.download(it.spec, it.estimatedBytes)
-            },
-            onAudio = {
-                showSheet = false
-                askNotifications()
-                viewModel.download(it.spec, it.estimatedBytes)
-            },
+        DownloadSheetHost(
+            video = loaded.detail.summary,
+            choices = loaded.downloads,
+            controller = viewModel.downloadSheet,
             onDismiss = { showSheet = false },
         )
     }
@@ -227,7 +227,7 @@ fun VideoDetailScreen(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             // A loaded page starts with the player, whose chevron goes back.
-            if (loaded == null) TopAppBar(
+            if (loaded == null && !playingWithoutDetails) TopAppBar(
                 title = {},
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -238,7 +238,32 @@ fun VideoDetailScreen(
         },
     ) { padding ->
         Box(Modifier.padding(padding)) {
-            when (val s = state) {
+            val playerController = controller
+            if (playingWithoutDetails && playerController != null) {
+                PlayerWithoutDetails(
+                    player = {
+                        InlinePlayer(
+                            controller = playerController,
+                            onEnterFullscreen = fullscreen::enter,
+                            onBack = onBack,
+                            sleepTimer = sleepTimer,
+                            onSetSleepTimer = viewModel::setSleepTimer,
+                            autoplay = autoplay,
+                            onSetAutoplay = viewModel::setAutoplay,
+                            onPrevious = onPrevious,
+                            onNext = onNext,
+                            onBounds = { playerBounds = it },
+                            segments = segments,
+                            chapters = emptyList(),
+                            captionLanguage = captionLanguage,
+                            onCaptionPreference = viewModel::setCaptionPreference,
+                        )
+                    },
+                    metadata = playerController.mediaMetadata,
+                    error = (state as? VideoDetailUiState.Error)?.error,
+                    onRetry = viewModel::load,
+                )
+            } else when (val s = state) {
                 VideoDetailUiState.Loading -> FullScreenLoading()
                 is VideoDetailUiState.Error -> FullScreenError(s.error, onRetry = viewModel::load)
                 is VideoDetailUiState.Loaded -> {
@@ -257,6 +282,8 @@ fun VideoDetailScreen(
                             onNext = onNext,
                             onBounds = { playerBounds = it },
                             segments = segments,
+                            captionLanguage = captionLanguage,
+                            onCaptionPreference = viewModel::setCaptionPreference,
                         )
                     }
                     val queueController = controller
@@ -264,13 +291,20 @@ fun VideoDetailScreen(
                         // As in YouTube, the open playlist fills the page under the player.
                         Column(Modifier.fillMaxSize()) {
                             Box(Modifier.zIndex(1f)) { player() }
-                            PlaylistPanel(
-                                player = queueController,
-                                state = playlistState,
-                                onCollapse = { playlistExpanded = false },
-                                onVideoMenu = actions.openVideoMenu,
+                            val appear = remember { MutableTransitionState(!slidePanelIn) }.apply { targetState = true }
+                            AnimatedVisibility(
+                                visibleState = appear,
+                                enter = slideInVertically { it } + fadeIn(),
                                 modifier = Modifier.weight(1f),
-                            )
+                            ) {
+                                PlaylistPanel(
+                                    player = queueController,
+                                    state = playlistState,
+                                    onCollapse = { playlistExpanded = false },
+                                    onVideoMenu = actions.openVideoMenu,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
                         }
                     } else {
                         VideoDetailContent(
@@ -285,7 +319,10 @@ fun VideoDetailScreen(
                                 {
                                     PlaylistCard(
                                         playlistState,
-                                        onExpand = { playlistExpanded = true },
+                                        onExpand = {
+                                            slidePanelIn = true
+                                            playlistExpanded = true
+                                        },
                                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                                     )
                                 }
@@ -413,27 +450,29 @@ private fun PlayerArea(
     onNext: () -> Unit,
     onBounds: (android.graphics.Rect) -> Unit,
     segments: List<PlannedSegment>,
+    captionLanguage: String?,
+    onCaptionPreference: (Boolean, String?) -> Unit,
 ) {
-    val modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)
-        .onGloballyPositioned { onBounds(it.boundsInWindow().toAndroidRectF().toRect()) }
     if (controller != null) {
-        VideoPlayer(
-            controller,
-            isFullscreen = false,
-            onToggleFullscreen = onEnterFullscreen,
-            modifier = modifier,
-            onCollapse = onBack,
+        InlinePlayer(
+            controller = controller,
+            onEnterFullscreen = onEnterFullscreen,
+            onBack = onBack,
             sleepTimer = sleepTimer,
             onSetSleepTimer = onSetSleepTimer,
             autoplay = autoplay,
             onSetAutoplay = onSetAutoplay,
             onPrevious = onPrevious,
             onNext = onNext,
+            onBounds = onBounds,
             segments = segments,
             chapters = state.detail.chapters,
+            captionLanguage = captionLanguage,
+            onCaptionPreference = onCaptionPreference,
         )
         return
     }
+    val modifier = Modifier.playerBox(onBounds)
     Box(modifier.clickable(enabled = state.playable, onClick = onPlay), contentAlignment = Alignment.Center) {
         VideoThumbnail(state.detail.summary.thumbnailUrl, Modifier.fillMaxWidth())
         if (state.playable) {
@@ -465,6 +504,72 @@ private fun PlayerArea(
                 modifier = Modifier.size(28.dp),
             )
         }
+    }
+}
+
+/** The player at the top of the page, not in fullscreen. */
+@Composable
+private fun InlinePlayer(
+    controller: Player,
+    onEnterFullscreen: () -> Unit,
+    onBack: () -> Unit,
+    sleepTimer: SleepTimer,
+    onSetSleepTimer: (Int) -> Unit,
+    autoplay: Boolean,
+    onSetAutoplay: (Boolean) -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onBounds: (android.graphics.Rect) -> Unit,
+    segments: List<PlannedSegment>,
+    chapters: List<Chapter>,
+    captionLanguage: String?,
+    onCaptionPreference: (Boolean, String?) -> Unit,
+) {
+    VideoPlayer(
+        controller,
+        isFullscreen = false,
+        onToggleFullscreen = onEnterFullscreen,
+        modifier = Modifier.playerBox(onBounds),
+        onCollapse = onBack,
+        sleepTimer = sleepTimer,
+        onSetSleepTimer = onSetSleepTimer,
+        autoplay = autoplay,
+        onSetAutoplay = onSetAutoplay,
+        onPrevious = onPrevious,
+        onNext = onNext,
+        segments = segments,
+        chapters = chapters,
+        captionLanguage = captionLanguage,
+        onCaptionPreference = onCaptionPreference,
+    )
+}
+
+/** 16:9 at full width; reports its bounds for picture-in-picture. */
+private fun Modifier.playerBox(onBounds: (android.graphics.Rect) -> Unit): Modifier =
+    fillMaxWidth().aspectRatio(16f / 9f)
+        .onGloballyPositioned { onBounds(it.boundsInWindow().toAndroidRectF().toRect()) }
+
+/**
+ * The page of a video that plays while its details can't load, as a downloaded file offline: the player, the title
+ * and channel its queue item carries, then why the rest is missing ([error]), or a spinner while it retries.
+ */
+@Composable
+private fun PlayerWithoutDetails(
+    player: @Composable () -> Unit,
+    metadata: MediaMetadata,
+    error: AppError?,
+    onRetry: () -> Unit,
+) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        // Above the next items: the seek bar's thumb straddles the player's bottom edge.
+        Box(Modifier.zIndex(1f)) { player() }
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            metadata.title?.let { Text(it.toString(), style = MaterialTheme.typography.titleMedium) }
+            metadata.artist?.let {
+                Text(it.toString(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if (error != null) ErrorState(error, onRetry) else LoadingState()
     }
 }
 

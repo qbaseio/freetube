@@ -35,6 +35,8 @@ class SettingsRepository @Inject constructor(
         val backgroundMode = stringPreferencesKey("playback.backgroundMode")
         val keepPlayingOnTaskRemoved = booleanPreferencesKey("playback.keepPlayingOnTaskRemoved")
         val autoplayRelated = booleanPreferencesKey("playback.autoplayRelated")
+        val captionsEnabled = booleanPreferencesKey("playback.captionsEnabled")
+        val captionLanguage = stringPreferencesKey("playback.captionLanguage")
         val downloadFolderUri = stringPreferencesKey("download.folderUri")
         val downloadVideoHeight = intPreferencesKey("download.defaultVideoHeight")
         val downloadVideoCodec = stringPreferencesKey("download.preferredVideoCodec")
@@ -50,6 +52,7 @@ class SettingsRepository @Inject constructor(
         val sponsorBlockServer = stringPreferencesKey("sponsorblock.server")
         val theme = stringPreferencesKey("ui.theme")
         val loggingEnabled = booleanPreferencesKey("debug.loggingEnabled")
+        val loggingLevel = stringPreferencesKey("debug.loggingLevel")
     }
 
     private fun Preferences.toSettings(): Settings {
@@ -60,6 +63,8 @@ class SettingsRepository @Inject constructor(
             backgroundMode = enumOrDefault(this[Keys.backgroundMode], d.backgroundMode),
             keepPlayingOnTaskRemoved = this[Keys.keepPlayingOnTaskRemoved] ?: d.keepPlayingOnTaskRemoved,
             autoplayRelated = this[Keys.autoplayRelated] ?: d.autoplayRelated,
+            captionsEnabled = this[Keys.captionsEnabled] ?: d.captionsEnabled,
+            captionLanguage = this[Keys.captionLanguage] ?: d.captionLanguage,
             downloadFolderUri = this[Keys.downloadFolderUri] ?: d.downloadFolderUri,
             downloadDefaultVideoHeight = this[Keys.downloadVideoHeight] ?: d.downloadDefaultVideoHeight,
             downloadPreferredVideoCodec = enumOrDefault(this[Keys.downloadVideoCodec], d.downloadPreferredVideoCodec),
@@ -75,6 +80,7 @@ class SettingsRepository @Inject constructor(
             sponsorBlockServer = this[Keys.sponsorBlockServer] ?: d.sponsorBlockServer,
             theme = enumOrDefault(this[Keys.theme], d.theme),
             loggingEnabled = this[Keys.loggingEnabled] ?: d.loggingEnabled,
+            loggingLevel = enumOrDefault(this[Keys.loggingLevel], d.loggingLevel),
         )
     }
 
@@ -84,6 +90,8 @@ class SettingsRepository @Inject constructor(
         this[Keys.backgroundMode] = s.backgroundMode.name
         this[Keys.keepPlayingOnTaskRemoved] = s.keepPlayingOnTaskRemoved
         this[Keys.autoplayRelated] = s.autoplayRelated
+        this[Keys.captionsEnabled] = s.captionsEnabled
+        if (s.captionLanguage != null) this[Keys.captionLanguage] = s.captionLanguage else remove(Keys.captionLanguage)
         if (s.downloadFolderUri != null) this[Keys.downloadFolderUri] = s.downloadFolderUri else remove(Keys.downloadFolderUri)
         this[Keys.downloadVideoHeight] = s.downloadDefaultVideoHeight
         this[Keys.downloadVideoCodec] = s.downloadPreferredVideoCodec.name
@@ -99,6 +107,7 @@ class SettingsRepository @Inject constructor(
         this[Keys.sponsorBlockServer] = s.sponsorBlockServer
         this[Keys.theme] = s.theme.name
         this[Keys.loggingEnabled] = s.loggingEnabled
+        this[Keys.loggingLevel] = s.loggingLevel.name
     }
 
     private inline fun <reified E : Enum<E>> enumOrDefault(name: String?, default: E): E =

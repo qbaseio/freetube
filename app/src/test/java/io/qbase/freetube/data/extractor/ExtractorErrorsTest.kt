@@ -3,6 +3,7 @@ package io.qbase.freetube.data.extractor
 import io.qbase.freetube.core.logging.appLog
 
 import io.qbase.freetube.core.model.AppError
+import io.qbase.freetube.core.network.BotCheck
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -13,13 +14,21 @@ import org.schabi.newpipe.extractor.exceptions.GeographicRestrictionException
 import org.schabi.newpipe.extractor.exceptions.ParsingException
 import org.schabi.newpipe.extractor.exceptions.PrivateContentException
 import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
+import org.schabi.newpipe.extractor.exceptions.SignInConfirmNotBotException
 import java.io.IOException
 import java.net.SocketTimeoutException
 
 class ExtractorErrorsTest {
     @Test fun `age restricted`() = assertEquals(AppError.AgeRestricted, AgeRestrictedContentException("x").toAppError())
     @Test fun `geo blocked`() = assertEquals(AppError.GeoBlocked, GeographicRestrictionException("x").toAppError())
-    @Test fun `recaptcha`() = assertEquals(AppError.BotCheck, ReCaptchaException("x", "https://y").toAppError())
+    @Test fun `recaptcha carries the challenge page`() = assertEquals(
+        AppError.BotCheck("https://www.google.com/sorry/index?q=abc"),
+        ReCaptchaException("x", "https://www.google.com/sorry/index?q=abc").toAppError(),
+    )
+    @Test fun `recaptcha without a challenge page falls back to YouTube`() =
+        assertEquals(AppError.BotCheck(BotCheck.FALLBACK_URL), ReCaptchaException("x", "https://y").toAppError())
+    @Test fun `sign-in bot check can't be solved in the app`() =
+        assertEquals(AppError.BotCheck(null), SignInConfirmNotBotException("x").toAppError())
     @Test fun `private is unavailable`() = assertTrue(PrivateContentException("x").toAppError() is AppError.Unavailable)
     @Test fun `not available`() = assertTrue(ContentNotAvailableException("x").toAppError() is AppError.Unavailable)
     @Test fun `parsing is broken extraction`() = assertTrue(ParsingException("x").toAppError() is AppError.ExtractionBroken)

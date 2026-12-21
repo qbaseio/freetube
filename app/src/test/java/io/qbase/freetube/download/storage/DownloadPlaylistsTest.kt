@@ -185,6 +185,21 @@ class DownloadPlaylistsTest {
     }
 
     @Test
+    fun `a batch skips videos already in the playlist or on their way there`() {
+        val f = file("Book", "x [AAAAAAAAAAA].m4a")
+        val playlists = mergeScan(scan(folder(null), folder("Book", f)), emptyList(), PlaylistSort.NAME).playlists
+        val rows = listOf(
+            row(1, "BBBBBBBBBBB", null, DownloadStatus.QUEUED, playlist = "BOOK"),
+            row(2, "CCCCCCCCCCC", null, DownloadStatus.PAUSED, playlist = "Other"),
+        )
+        val ids = listOf("AAAAAAAAAAA", "BBBBBBBBBBB", "CCCCCCCCCCC", "DDDDDDDDDDD")
+        assertEquals(setOf("AAAAAAAAAAA", "BBBBBBBBBBB"), alreadyInOrQueued(playlists, rows, "Book", ids))
+        assertEquals(setOf("CCCCCCCCCCC"), alreadyInOrQueued(playlists, rows, "other", ids))
+        // No playlist chosen yet: nothing to compare with.
+        assertEquals(emptySet<String>(), alreadyInOrQueued(playlists, rows, null, ids))
+    }
+
+    @Test
     fun `only Download FreeTube on main storage is accepted`() {
         val authority = EXTERNAL_STORAGE_AUTHORITY
         assertTrue(isFreeTubeFolder(authority, "primary:Download/FreeTube"))
@@ -196,6 +211,17 @@ class DownloadPlaylistsTest {
         assertFalse(isFreeTubeFolder(authority, "1A2B-3C4D:Download/FreeTube")) // an SD card
         assertFalse(isFreeTubeFolder("com.android.providers.downloads.documents", "primary:Download/FreeTube"))
         assertFalse(isFreeTubeFolder(null, null))
+    }
+
+    @Test
+    fun `only documents under a granted tree count as granted`() {
+        val tree = "content://com.android.externalstorage.documents/tree/primary%3ADownload%2FFreeTube"
+        assertTrue(isUnderGrantedTree(tree, tree))
+        assertTrue(isUnderGrantedTree("$tree/document/primary%3ADownload%2FFreeTube%2FBook%2Fa.m4a", tree))
+        assertTrue(isUnderGrantedTree("$tree/document/x", "$tree/"))
+        assertFalse(isUnderGrantedTree("${tree}Evil/document/primary%3ADownload%2FFreeTubeEvil%2Fa.m4a", tree))
+        assertFalse(isUnderGrantedTree("content://com.android.externalstorage.documents/tree/primary%3ADownload", tree))
+        assertFalse(isUnderGrantedTree("file:///data/user/0/io.qbase.freetube/databases/freetube.db", tree))
     }
 
     @Test

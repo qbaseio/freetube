@@ -1,5 +1,6 @@
 package io.qbase.freetube.download
 
+import io.qbase.freetube.core.model.CaptionTrack
 import io.qbase.freetube.core.model.Container
 import io.qbase.freetube.core.model.StreamSet
 import io.qbase.freetube.data.prefs.AudioDownloadFormat
@@ -21,6 +22,39 @@ class DownloadSelectionTest {
     private val opus = audio(251, 160_000, Container.WEBM_AUDIO)
     private val dubbed = audio(141, 256_000, original = false)
     private val streams = StreamSet(h264 + vp9 + av1, listOf(m4a, opus, dubbed), emptyList(), null, null, 0)
+
+    private val en = CaptionTrack("u-en", "en", "English", false)
+    private val enAuto = CaptionTrack("u-en-asr", "en", "English", true)
+    private val de = CaptionTrack("u-de", "de", "German", false)
+
+    @Test
+    fun `the plan embeds the caption track the spec names`() {
+        val withCaptions = streams.copy(captions = listOf(en, enAuto, de))
+        val spec = DownloadSpec.Video(1080, 30, VideoCodecFamily.H264)
+        assertNull((planDownload(withCaptions, spec) as DownloadPlan.Mux).caption)
+        assertEquals(enAuto, (planDownload(withCaptions, spec.withCaption(enAuto)) as DownloadPlan.Mux).caption)
+        assertEquals(de, (planDownload(withCaptions, spec.withCaption(de)) as DownloadPlan.Mux).caption)
+        // The track's kind changed since: the same language in the other kind.
+        assertEquals(en, selectCaption(listOf(en), spec.copy(captionLanguage = "en", captionAuto = true)))
+        // The language is gone: no captions, not a failure.
+        assertNull((planDownload(streams, spec.withCaption(de)) as DownloadPlan.Mux).caption)
+    }
+
+    @Test
+    fun `the sheet preselects what the player would show, none while captions are off`() {
+        val tracks = listOf(de, enAuto)
+        assertNull(defaultDownloadCaption(tracks, captionsEnabled = false, preferredLanguage = "de", deviceLanguage = "en"))
+        assertEquals(de, defaultDownloadCaption(tracks, captionsEnabled = true, preferredLanguage = "de", deviceLanguage = "en"))
+        assertEquals(enAuto, defaultDownloadCaption(tracks, captionsEnabled = true, preferredLanguage = null, deviceLanguage = "en-US"))
+    }
+
+    @Test
+    fun `specs stored before captions still parse`() {
+        val old = DownloadSpec.fromJson("""{"type":"video","height":720,"fps":30,"codec":"H264"}""")
+        assertEquals(DownloadSpec.Video(720, 30, VideoCodecFamily.H264), old)
+        val spec = DownloadSpec.Video(720, 30, VideoCodecFamily.H264, "pt-BR", captionAuto = true)
+        assertEquals(spec, DownloadSpec.fromJson(spec.toJson()))
+    }
 
     @Test
     fun `video options list every height, fps and codec, best first`() {
@@ -134,5 +168,46 @@ class DownloadSelectionTest {
         val options = listOf(AudioDownloadFormat.M4A_ORIGINAL, AudioDownloadFormat.MP3_192).map { AudioDownloadOption(DownloadSpec.Audio(it), null) }
         assertEquals(AudioDownloadFormat.MP3_192, defaultAudioOption(options, AudioDownloadFormat.MP3_192)?.spec?.format)
         assertEquals(AudioDownloadFormat.M4A_ORIGINAL, defaultAudioOption(options, AudioDownloadFormat.OPUS_ORIGINAL)?.spec?.format)
+    }
+
+    @Test
+    fun `the sheet's choices hold every option, the defaults from Settings and the captions`() {
+        val withCaptions = streams.copy(captions = listOf(en, de))
+        val choices = downloadChoices(withCaptions, 60, 720, VideoCodecFamily.VP9, AudioDownloadFormat.OPUS_ORIGINAL)
+        assertEquals(videoDownloadOptions(withCaptions, 60), choices.videoOptions)
+        assertEquals(audioDownloadOptions(withCaptions, 60), choices.audioOptions)
+        assertEquals(DownloadSpec.Video(720, 30, VideoCodecFamily.H264), choices.defaultVideo?.spec)
+        assertEquals(AudioDownloadFormat.OPUS_ORIGINAL, choices.defaultAudio?.spec?.format)
+        assertEquals(listOf(en, de), choices.captions)
+    }
+
+    @Test
+    fun `a video without streams offers nothing`() {
+        val choices = downloadChoices(StreamSet(emptyList(), emptyList(), emptyList(), null, null, 0), null, 1080, VideoCodecFamily.H264, AudioDownloadFormat.M4A_ORIGINAL)
+        assertEquals(emptyList<VideoDownloadOption>(), choices.videoOptions)
+        assertNull(choices.defaultVideo)
+        assertNull(choices.defaultAudio)
+    }
+
+    @Test
+    fun `a batch offers every height and audio format, with the Settings defaults`() {
+        val choices = batchDownloadChoices(720, VideoCodecFamily.VP9, AudioDownloadFormat.MP3_192, listOf("vi", "en", "VI"))
+        assertEquals(BATCH_HEIGHTS, choices.videoOptions.map { it.spec.height })
+        assertEquals(setOf(VideoCodecFamily.VP9), choices.videoOptions.map { it.spec.codec }.toSet())
+        assertEquals(720, choices.defaultVideo?.spec?.height)
+        assertEquals(AudioDownloadFormat.entries, choices.audioOptions.map { it.spec.format })
+        assertEquals(AudioDownloadFormat.MP3_192, choices.defaultAudio?.spec?.format)
+        assertEquals(listOf("vi", "en"), choices.captions.map { it.languageTag })
+        assertNull(choices.videoOptions.first().estimatedBytes)
+    }
+
+    @Test
+    fun `a batch height takes each video's best stream at or below it`() {
+        // 60 fps asked: the 1080p30 H.264 stream is the best at that height and codec.
+        val spec = DownloadSpec.Video(1080, 60, VideoCodecFamily.H264)
+        assertEquals(1080, (planDownload(streams, spec) as DownloadPlan.Mux).video.height)
+        // No 2160p here: the best below it.
+        val tall = DownloadSpec.Video(2160, 60, VideoCodecFamily.H264)
+        assertEquals(1440, (planDownload(streams, tall) as DownloadPlan.Mux).video.height)
     }
 }

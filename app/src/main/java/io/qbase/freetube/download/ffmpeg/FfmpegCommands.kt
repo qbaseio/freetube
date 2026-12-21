@@ -61,6 +61,9 @@ enum class OriginalAudio(val extension: String, internal val muxer: String) {
     }
 }
 
+/** A caption file to mux in: WebVTT, with its ISO 639-2 [language] (`eng`) and [title] ("English"), if known. */
+data class SubtitleInput(val file: File, val language: String?, val title: String?)
+
 /** Tags written into the output file. Blank values are left out. */
 data class TagMetadata(
     val title: String? = null,
@@ -78,14 +81,32 @@ data class TagMetadata(
  */
 object FfmpegCommands {
 
-    /** Joins a video-only and an audio-only stream without re-encoding. */
-    fun mux(video: File, audio: File, output: File, container: VideoContainer, tags: TagMetadata = TagMetadata()): List<String> =
+    /**
+     * Joins a video-only and an audio-only stream without re-encoding, plus [captions] if given (DESIGN.md §16.4):
+     * a WebVTT file, converted to MP4's `mov_text` and kept as WebVTT in WebM and MKV.
+     */
+    fun mux(
+        video: File,
+        audio: File,
+        output: File,
+        container: VideoContainer,
+        tags: TagMetadata = TagMetadata(),
+        captions: SubtitleInput? = null,
+    ): List<String> =
         buildList {
             add("-y")
             input(video)
             input(audio)
-            addAll(listOf("-map", "0:v:0", "-map", "1:a:0", "-c", "copy"))
+            captions?.let { input(it.file) }
+            addAll(listOf("-map", "0:v:0", "-map", "1:a:0"))
+            if (captions != null) addAll(listOf("-map", "2:s:0"))
+            addAll(listOf("-c", "copy"))
             tags(tags)
+            if (captions != null) {
+                addAll(listOf("-c:s", if (container == VideoContainer.MP4) "mov_text" else "webvtt"))
+                captions.language?.let { addAll(listOf("-metadata:s:s:0", "language=$it")) }
+                captions.title?.takeIf { it.isNotBlank() }?.let { addAll(listOf("-metadata:s:s:0", "title=$it")) }
+            }
             if (container == VideoContainer.MP4) addAll(listOf("-movflags", "+faststart"))
             output(container.muxer, output)
         }

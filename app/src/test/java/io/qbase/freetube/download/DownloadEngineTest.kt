@@ -1,6 +1,7 @@
 package io.qbase.freetube.download
 
 import io.qbase.freetube.core.model.AppError
+import io.qbase.freetube.core.model.CaptionTrack
 import io.qbase.freetube.core.model.Container
 import io.qbase.freetube.core.model.Outcome
 import io.qbase.freetube.core.model.RichText
@@ -71,7 +72,7 @@ class DownloadEngineTest {
 
     @After fun tearDown() = server.close()
 
-    private fun detail(videoPath: String = "/v", audioPath: String = "/a") = VideoDetail(
+    private fun detail(videoPath: String = "/v", audioPath: String = "/a", captions: List<CaptionTrack> = emptyList()) = VideoDetail(
         summary = VideoSummary(
             id = "vid", title = "A title", channelName = "Chan", channelUrl = null, thumbnailUrl = server.url("/thumb.jpg"),
             durationSec = 10, viewCount = null, uploadedText = null, uploadedAtEpochMs = 1_700_000_000_000, isLive = false,
@@ -82,7 +83,7 @@ class DownloadEngineTest {
         streams = StreamSet(
             videoOnly = listOf(video(137, 1080).copy(url = server.url(videoPath), contentLength = null)),
             audioOnly = listOf(audio(140, 128_000).copy(url = server.url(audioPath), contentLength = null)),
-            muxed = emptyList(), dashManifestUrl = null, hlsUrl = null, expiresAtEpochMs = 0,
+            muxed = emptyList(), dashManifestUrl = null, hlsUrl = null, expiresAtEpochMs = 0, captions = captions,
         ),
         related = emptyList(),
         chapters = emptyList(),
@@ -120,6 +121,36 @@ class DownloadEngineTest {
         assertEquals(300_000L, row.videoBytesTotal)
         assertEquals(80_000L, row.audioBytesDone)
         assertFalse(File(workDir, "$id").exists())
+    }
+
+    @Test
+    fun `the chosen caption track is embedded, auto-generated ones cleaned up`() = runBlocking {
+        server.files["/en.vtt"] = AUTO_VTT.toByteArray()
+        resolveResult = {
+            Outcome.Success(
+                detail(
+                    captions = listOf(
+                        CaptionTrack(server.url("/de.vtt"), "de", "German", false),
+                        CaptionTrack(server.url("/en.vtt"), "en", "English", true),
+                    ),
+                ),
+            )
+        }
+        val id = add(video1080.copy(captionLanguage = "en", captionAuto = true))
+        assertTrue(engine.run(id) is DownloadResult.Completed)
+        val args = ffmpeg.calls.single()
+        assertTrue(args.containsAll(listOf("-map", "2:s:0", "-c:s", "mov_text", "language=eng", "title=English")))
+        assertEquals(cleanAutoCaptionVtt(AUTO_VTT), String(ffmpeg.inputs[2]))
+        assertFalse(File(workDir, "$id").exists())
+    }
+
+    @Test
+    fun `a caption track that fails to download is left out`() = runBlocking {
+        resolveResult = { Outcome.Success(detail(captions = listOf(CaptionTrack(server.url("/missing.vtt"), "en", "English", false)))) }
+        val id = add(video1080.copy(captionLanguage = "en"))
+        assertTrue(engine.run(id) is DownloadResult.Completed)
+        assertFalse("2:s:0" in ffmpeg.calls.single())
+        assertEquals(2, ffmpeg.inputs.size)
     }
 
     @Test
@@ -235,6 +266,11 @@ class DownloadEngineTest {
         assertTrue("part files kept for resume", File(workDir, "$id").listFiles()!!.any { it.name.endsWith(".part") })
     }
 }
+
+private const val AUTO_VTT = "WEBVTT\nKind: captions\nLanguage: en\n\n" +
+    "00:00:01.000 --> 00:00:03.000 align:start position:0%\n \nhello<00:00:01.500><c> there</c>\n\n" +
+    "00:00:03.000 --> 00:00:03.010 align:start position:0%\nhello there\n \n\n" +
+    "00:00:03.010 --> 00:00:05.000 align:start position:0%\nhello there\nworld<00:00:04.000><c> again</c>\n"
 
 private class FakeFfmpeg : FfmpegRunner {
     val calls = mutableListOf<List<String>>()

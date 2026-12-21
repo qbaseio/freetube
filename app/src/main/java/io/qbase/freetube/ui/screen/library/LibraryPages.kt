@@ -244,7 +244,13 @@ fun LocalPlaylistScreen(actions: BrowseActions, onBack: () -> Unit, viewModel: L
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             if (s.videos.isNotEmpty()) {
-                                FilledTonalButton(onClick = { viewModel.playAll() }, modifier = Modifier.padding(top = 8.dp)) {
+                                FilledTonalButton(
+                                    onClick = {
+                                        viewModel.playAll()
+                                        actions.openPlaylistVideo(s.videos.first().id)
+                                    },
+                                    modifier = Modifier.padding(top = 8.dp),
+                                ) {
                                     Icon(painterResource(R.drawable.ic_play_arrow), contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(8.dp))
                                     Text(stringResource(R.string.action_play_all))
@@ -260,7 +266,7 @@ fun LocalPlaylistScreen(actions: BrowseActions, onBack: () -> Unit, viewModel: L
                             video = video,
                             onClick = {
                                 viewModel.playAll(startIndex = index)
-                                actions.openVideo(video.id)
+                                actions.openPlaylistVideo(video.id)
                             },
                             trailing = {
                                 IconButton(onClick = { viewModel.remove(video.id) }) {

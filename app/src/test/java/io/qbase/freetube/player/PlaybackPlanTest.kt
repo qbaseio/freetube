@@ -1,6 +1,7 @@
 package io.qbase.freetube.player
 
 import io.qbase.freetube.core.model.AudioStream
+import io.qbase.freetube.core.model.CaptionTrack
 import io.qbase.freetube.core.model.Container
 import io.qbase.freetube.core.model.RichText
 import io.qbase.freetube.core.model.StreamSet
@@ -54,6 +55,9 @@ internal fun audio(
     indexRange = if (dashable) 632L..1000L else null,
 )
 
+internal fun caption(lang: String, auto: Boolean = false) =
+    CaptionTrack("https://www.youtube.com/api/timedtext?lang=$lang&kind=${if (auto) "asr" else ""}&fmt=vtt", lang, "Lang $lang", auto)
+
 class PlaybackPlanTest {
     private fun detail(
         videoOnly: List<VideoStream> = emptyList(),
@@ -63,6 +67,7 @@ class PlaybackPlanTest {
         dash: String? = null,
         live: Boolean = false,
         durationSec: Long? = 212,
+        captions: List<CaptionTrack> = emptyList(),
     ) = VideoDetail(
         summary = VideoSummary(
             id = "abc", title = "t", channelName = "c", channelUrl = null, thumbnailUrl = null,
@@ -71,7 +76,7 @@ class PlaybackPlanTest {
         description = RichText("", RichText.Format.PLAIN_TEXT),
         likeCount = null,
         channelAvatarUrl = null,
-        streams = StreamSet(videoOnly, audioOnly, muxed, dash, hls, expiresAtEpochMs = 0),
+        streams = StreamSet(videoOnly, audioOnly, muxed, dash, hls, expiresAtEpochMs = 0, captions = captions),
         related = emptyList(),
         chapters = emptyList(),
     )
@@ -188,6 +193,18 @@ class PlaybackPlanTest {
     }
 
     @Test
+    fun `caption tracks go with on-demand plans, not live`() {
+        val captions = listOf(caption("en"), caption("en", auto = true))
+        val dash = planPlayback(detail(listOf(video(137, 1080)), listOf(audio(140, 128_000)), captions = captions), emptySet(), 1080)
+        assertEquals(captions, (dash as PlaybackPlan.Dash).captions)
+        val progressive = planPlayback(detail(muxed = listOf(video(18, 360)), captions = captions), emptySet(), 1080)
+        assertEquals(captions, (progressive as PlaybackPlan.Progressive).captions)
+        val audioOnly = planPlayback(detail(audioOnly = listOf(audio(140, 128_000)), captions = captions), emptySet(), 1080)
+        assertEquals(captions, (audioOnly as PlaybackPlan.AudioOnly).captions)
+        assertEquals(PlaybackPlan.Hls("h"), planPlayback(detail(hls = "h", live = true, captions = captions), emptySet(), 1080))
+    }
+
+    @Test
     fun `nothing playable gives null`() {
         assertNull(planPlayback(detail(), emptySet(), 1080))
     }
@@ -200,6 +217,7 @@ class PlaybackPlanDescribeTest {
         val text = plan.describe()
         assertEquals("DASH H264 1080/720p + audio itag 140 mp4a.40.2 128 kbps (en)", text)
         assertTrue("http" !in text)
+        assertEquals("$text + 2 caption tracks", plan.copy(captions = listOf(caption("en"), caption("de"))).describe())
     }
 
     @Test

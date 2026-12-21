@@ -3,6 +3,7 @@
 
     <string name="action_back">Back</string>
     <string name="action_retry">Retry</string>
+    <string name="action_close">Close</string>
     <string name="action_cancel">Cancel</string>
     <string name="action_clear">Clear</string>
     <string name="action_show_more">Show more</string>
@@ -58,6 +59,14 @@
     <string name="player_collapse">Back</string>
     <string name="player_settings">Player settings</string>
     <string name="player_quality">Quality</string>
+    <string name="player_captions">Captions</string>
+    <string name="player_captions_turn_on">Turn on captions</string>
+    <string name="player_captions_turn_off">Turn off captions</string>
+    <string name="captions_off">Off</string>
+    <string name="captions_on_toast">Captions on: %1$s</string>
+    <string name="captions_off_toast">Captions off</string>
+    <string name="captions_auto_generated">%1$s (auto-generated)</string>
+    <string name="captions_unknown_language">Unknown language</string>
     <string name="player_speed">Playback speed</string>
     <string name="player_speed_normal">Normal</string>
     <string name="player_autoplay_on">Autoplay is on</string>
@@ -106,11 +115,39 @@
     <string name="download_folder_failed">Download/FreeTube can\'t be used. Check that it exists and try again.</string>
     <string name="downloads_empty">No downloads yet. Use Download on a video page.</string>
     <string name="download_save_to">Save to</string>
+    <string name="download_captions">Captions</string>
+    <string name="download_captions_none">None</string>
     <string name="download_playlist_unsorted">Unsorted</string>
     <string name="download_playlist_new">New playlist…</string>
     <string name="download_playlist_required">Choose a playlist first</string>
     <string name="download_playlist_has_downloads">Cancel or finish its downloads first.</string>
     <string name="download_playlist_already">This video is already in this playlist.</string>
+    <string name="download_batch_up_to">Up to %1$s</string>
+    <plurals name="download_batch_title">
+        <item quantity="one">Download %d episode</item>
+        <item quantity="other">Download %d episodes</item>
+    </plurals>
+    <plurals name="download_batch_skipped">
+        <item quantity="one">%d is already in this playlist and will be skipped.</item>
+        <item quantity="other">%d are already in this playlist and will be skipped.</item>
+    </plurals>
+    <plurals name="download_batch_too_many">
+        <item quantity="one">At most %d episode can be queued now. Select fewer, or let some downloads finish.</item>
+        <item quantity="other">At most %d episodes can be queued now. Select fewer, or let some downloads finish.</item>
+    </plurals>
+    <plurals name="download_batch_queued">
+        <item quantity="one">%d episode added to downloads</item>
+        <item quantity="other">%d episodes added to downloads</item>
+    </plurals>
+    <string name="download_batch_nothing">Every selected episode is already in this playlist.</string>
+    <string name="download_batch_partly">Only %1$d of %2$d could be queued; the rest are paused in Downloads.</string>
+    <plurals name="selection_count">
+        <item quantity="one">%d selected</item>
+        <item quantity="other">%d selected</item>
+    </plurals>
+    <string name="selection_exit">Exit selection</string>
+    <string name="selection_clear">Clear</string>
+    <string name="selection_download">Download (%1$d)</string>
     <string name="download_playlist_target">Into %1$s</string>
     <string name="download_playlist_name_invalid">That name can\'t be used for a folder.</string>
     <string name="download_playlist_name_taken">A playlist with that name already exists.</string>
@@ -193,7 +230,10 @@
     <string name="error_age_restricted">This video is age-restricted.</string>
     <string name="error_geo_blocked">This video is not available in your country.</string>
     <string name="error_unavailable">This content is unavailable.</string>
-    <string name="error_bot_check">YouTube is asking to confirm you are not a bot. Try again later or on another network.</string>
+    <string name="error_bot_check">YouTube is asking to confirm you are not a bot.</string>
+    <string name="error_bot_sign_in">YouTube is asking to sign in to confirm you are not a bot. FreeTube works without an account: try again later or on another network.</string>
+    <string name="action_verify_not_bot">I\'m not a bot</string>
+    <string name="bot_check_title">Confirm you\'re not a bot</string>
     <string name="error_extraction_broken">YouTube changed something. An app update is needed.</string>
     <string name="error_network">Network error. Check your connection.</string>
     <string name="error_invalid_input">That is not a YouTube video ID or URL.</string>
@@ -254,6 +294,16 @@
     <string name="playlist_repeat_all">Repeat: playlist</string>
     <string name="playlist_repeat_one">Repeat: this video</string>
     <string name="playlist_shuffle">Shuffle</string>
+    <string name="playlist_now_playing">Now playing</string>
+    <string name="action_play">Play</string>
+    <string name="action_share">Share</string>
+    <string name="playlist_save_to_library">Save to library</string>
+    <string name="playlist_save_failed">Couldn\'t save this playlist. Check your connection and try again.</string>
+    <string name="playlist_share_chooser">Share playlist</string>
+    <plurals name="playlist_saved">
+        <item quantity="one">Saved %1$d video to \"%2$s\"</item>
+        <item quantity="other">Saved %1$d videos to \"%2$s\"</item>
+    </plurals>
     <plurals name="queue_count">
         <item quantity="one">%1$d video</item>
         <item quantity="other">%1$d videos</item>
@@ -267,6 +317,8 @@
     <string name="settings_section_about">About</string>
     <string name="settings_section_diagnostics">Diagnostics</string>
     <string name="settings_logging">Record app logs</string>
+    <string name="settings_logging_level">Recording level</string>
+    <string name="settings_logging_level_records">Records %1$s and above</string>
     <string name="settings_logging_summary">Adds a Logging tab that shows what the app logs, to help find why something fails. Logs can include video titles and links. They stay on this device unless you share them.</string>
     <string name="settings_theme">Theme</string>
     <string name="settings_theme_system">System default</string>

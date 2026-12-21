@@ -1,5 +1,6 @@
 package io.qbase.freetube.data.prefs
 
+import io.qbase.freetube.core.logging.LogLevel
 import io.qbase.freetube.core.model.SegmentAction
 import io.qbase.freetube.core.model.SegmentCategory
 import io.qbase.freetube.core.model.SponsorBlockDefaults
@@ -11,6 +12,10 @@ data class Settings(
     val backgroundMode: BackgroundMode = BackgroundMode.AUDIO_ONLY,
     val keepPlayingOnTaskRemoved: Boolean = true,
     val autoplayRelated: Boolean = false,
+    /** Captions on for every video, as YouTube remembers them (DESIGN.md §16). */
+    val captionsEnabled: Boolean = false,
+    /** The caption language the user last chose (BCP 47); null means the device language. */
+    val captionLanguage: String? = null,
     /** Tree Uri granted through the system folder picker (DESIGN.md §6.7); null until the first download. */
     val downloadFolderUri: String? = null,
     val downloadDefaultVideoHeight: Int = 1080,
@@ -32,6 +37,8 @@ data class Settings(
     val theme: ThemeMode = ThemeMode.SYSTEM,
     /** Records the app's logs and shows the Logging tab (DESIGN.md §15). */
     val loggingEnabled: Boolean = false,
+    /** Lines below this level aren't recorded (DESIGN.md §15.1). */
+    val loggingLevel: LogLevel = LogLevel.INFO,
 )
 
 enum class BackgroundMode {

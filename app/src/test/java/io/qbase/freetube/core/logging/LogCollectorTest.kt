@@ -19,13 +19,15 @@ class LogCollectorTest {
 
     private fun line(n: Int, level: Char = 'I') = "12-16 11:49:03.123  100  101 $level Tag: line $n"
 
-    /** A source fed by the test; counts how often it was started and stopped. */
+    /** A source fed by the test; counts how often it was started and stopped, and records the levels asked. */
     private class FakeSource : LogSource {
         val lines = Channel<String>(Channel.UNLIMITED)
         var started = 0
         var stopped = 0
-        override fun lines() = flow {
+        val levels = mutableListOf<LogLevel>()
+        override fun lines(minLevel: LogLevel) = flow {
             started++
+            levels += minLevel
             try {
                 lines.receiveAsFlow().collect { emit(it) }
                 awaitCancellation()
@@ -42,7 +44,7 @@ class LogCollectorTest {
     fun publishesInBatches() = runTest {
         val source = FakeSource()
         val collector = collector(source)
-        collector.start()
+        collector.start(LogLevel.VERBOSE)
         runCurrent()
         source.lines.send(line(1))
         source.lines.send(line(2))
@@ -57,7 +59,7 @@ class LogCollectorTest {
     fun keepsOnlyTheNewestLinesAndGivesIdsInOrder() = runTest {
         val source = FakeSource()
         val collector = collector(source, capacity = 3)
-        collector.start()
+        collector.start(LogLevel.VERBOSE)
         runCurrent()
         (1..5).forEach { source.lines.send(line(it)) }
         advanceTimeBy(251)
@@ -71,7 +73,7 @@ class LogCollectorTest {
     fun skipsLinesThatArentEntries() = runTest {
         val source = FakeSource()
         val collector = collector(source)
-        collector.start()
+        collector.start(LogLevel.VERBOSE)
         runCurrent()
         source.lines.send("--------- beginning of main")
         source.lines.send(line(1, 'E'))
@@ -84,8 +86,8 @@ class LogCollectorTest {
     fun stopEndsTheSourceAndForgetsLines() = runTest {
         val source = FakeSource()
         val collector = collector(source)
-        collector.start()
-        collector.start() // already running: no second reader
+        collector.start(LogLevel.VERBOSE)
+        collector.start(LogLevel.VERBOSE) // already running: no second reader
         runCurrent()
         source.lines.send(line(1))
         advanceTimeBy(251)
@@ -107,7 +109,7 @@ class LogCollectorTest {
     fun clearKeepsReading() = runTest {
         val source = FakeSource()
         val collector = collector(source)
-        collector.start()
+        collector.start(LogLevel.VERBOSE)
         runCurrent()
         source.lines.send(line(1))
         advanceTimeBy(251)
@@ -122,12 +124,51 @@ class LogCollectorTest {
     @Test
     fun aFailingSourceShowsAsAnErrorLine() = runTest {
         val collector = collector(LogSource { flow { throw java.io.IOException("no logcat") } })
-        collector.start()
+        collector.start(LogLevel.VERBOSE)
         advanceTimeBy(251)
         val entries = collector.entries.value
         assertEquals(1, entries.size)
         assertEquals(LogLevel.ERROR, entries[0].level)
         assertTrue(entries[0].message.contains("no logcat"))
+        collector.stop()
+    }
+
+    @Test
+    fun dropsLinesBelowTheRecordingLevel() = runTest {
+        val source = FakeSource()
+        val collector = collector(source, capacity = 10)
+        collector.start(LogLevel.WARN)
+        runCurrent()
+        "VDIWEF".forEachIndexed { i, level -> source.lines.send(line(i, level)) }
+        advanceTimeBy(251)
+        assertEquals(listOf(LogLevel.WARN), source.levels)
+        assertEquals(listOf(LogLevel.WARN, LogLevel.ERROR, LogLevel.ASSERT), collector.entries.value.map { it.level })
+        collector.stop()
+    }
+
+    @Test
+    fun aNewLevelRestartsWithAnEmptyBuffer() = runTest {
+        val source = FakeSource()
+        val collector = collector(source, capacity = 10)
+        collector.start(LogLevel.INFO)
+        runCurrent()
+        source.lines.send(line(1, 'I'))
+        advanceTimeBy(251)
+        assertEquals(1, collector.entries.value.size)
+
+        collector.start(LogLevel.INFO) // same level: keeps reading
+        runCurrent()
+        assertEquals(1, source.started)
+
+        collector.start(LogLevel.ERROR)
+        runCurrent()
+        assertEquals(listOf(LogLevel.INFO, LogLevel.ERROR), source.levels)
+        assertEquals(1, source.stopped)
+        assertEquals(emptyList<LogEntry>(), collector.entries.value)
+        source.lines.send(line(2, 'I'))
+        source.lines.send(line(3, 'E'))
+        advanceTimeBy(251)
+        assertEquals(listOf("line 3"), collector.entries.value.map { it.message })
         collector.stop()
     }
 }
