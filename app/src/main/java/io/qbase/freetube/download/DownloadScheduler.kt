@@ -33,13 +33,25 @@ class DownloadScheduler @Inject constructor(
             .setPersisted(true)
             .setExtras(PersistableBundle().apply { putLong(DownloadJobService.EXTRA_ID, id) })
             .build()
-        return jobs.schedule(job) == JobScheduler.RESULT_SUCCESS
+        return try {
+            jobs.schedule(job) == JobScheduler.RESULT_SUCCESS
+        } catch (_: IllegalStateException) {
+            // More than the system's limit of scheduled jobs per app.
+            false
+        }
     }
+
+    /** How many more downloads can be scheduled now: the system allows [MAX_JOBS] pending jobs per app. */
+    fun freeSlots(): Int = (MAX_JOBS - JOB_MARGIN - jobs.allPendingJobs.size).coerceAtLeast(0)
 
     fun cancel(id: Long) = jobs.cancel(jobId(id))
 
     private companion object {
         const val BACKOFF_MS = 30_000L
+        /** JobScheduler refuses more than 150 pending jobs per app (`IllegalStateException`). */
+        const val MAX_JOBS = 150
+        /** Kept free so a single download, or a resume, still fits after a batch. */
+        const val JOB_MARGIN = 10
         fun jobId(id: Long) = id.toInt()
     }
 }

@@ -188,4 +188,26 @@ class DownloadSelectionTest {
         assertNull(choices.defaultVideo)
         assertNull(choices.defaultAudio)
     }
+
+    @Test
+    fun `a batch offers every height and audio format, with the Settings defaults`() {
+        val choices = batchDownloadChoices(720, VideoCodecFamily.VP9, AudioDownloadFormat.MP3_192, listOf("vi", "en", "VI"))
+        assertEquals(BATCH_HEIGHTS, choices.videoOptions.map { it.spec.height })
+        assertEquals(setOf(VideoCodecFamily.VP9), choices.videoOptions.map { it.spec.codec }.toSet())
+        assertEquals(720, choices.defaultVideo?.spec?.height)
+        assertEquals(AudioDownloadFormat.entries, choices.audioOptions.map { it.spec.format })
+        assertEquals(AudioDownloadFormat.MP3_192, choices.defaultAudio?.spec?.format)
+        assertEquals(listOf("vi", "en"), choices.captions.map { it.languageTag })
+        assertNull(choices.videoOptions.first().estimatedBytes)
+    }
+
+    @Test
+    fun `a batch height takes each video's best stream at or below it`() {
+        // 60 fps asked: the 1080p30 H.264 stream is the best at that height and codec.
+        val spec = DownloadSpec.Video(1080, 60, VideoCodecFamily.H264)
+        assertEquals(1080, (planDownload(streams, spec) as DownloadPlan.Mux).video.height)
+        // No 2160p here: the best below it.
+        val tall = DownloadSpec.Video(2160, 60, VideoCodecFamily.H264)
+        assertEquals(1440, (planDownload(streams, tall) as DownloadPlan.Mux).video.height)
+    }
 }

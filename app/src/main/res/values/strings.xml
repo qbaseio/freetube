@@ -122,6 +122,32 @@
     <string name="download_playlist_required">Choose a playlist first</string>
     <string name="download_playlist_has_downloads">Cancel or finish its downloads first.</string>
     <string name="download_playlist_already">This video is already in this playlist.</string>
+    <string name="download_batch_up_to">Up to %1$s</string>
+    <plurals name="download_batch_title">
+        <item quantity="one">Download %d episode</item>
+        <item quantity="other">Download %d episodes</item>
+    </plurals>
+    <plurals name="download_batch_skipped">
+        <item quantity="one">%d is already in this playlist and will be skipped.</item>
+        <item quantity="other">%d are already in this playlist and will be skipped.</item>
+    </plurals>
+    <plurals name="download_batch_too_many">
+        <item quantity="one">At most %d episode can be queued now. Select fewer, or let some downloads finish.</item>
+        <item quantity="other">At most %d episodes can be queued now. Select fewer, or let some downloads finish.</item>
+    </plurals>
+    <plurals name="download_batch_queued">
+        <item quantity="one">%d episode added to downloads</item>
+        <item quantity="other">%d episodes added to downloads</item>
+    </plurals>
+    <string name="download_batch_nothing">Every selected episode is already in this playlist.</string>
+    <string name="download_batch_partly">Only %1$d of %2$d could be queued; the rest are paused in Downloads.</string>
+    <plurals name="selection_count">
+        <item quantity="one">%d selected</item>
+        <item quantity="other">%d selected</item>
+    </plurals>
+    <string name="selection_exit">Exit selection</string>
+    <string name="selection_clear">Clear</string>
+    <string name="selection_download">Download (%1$d)</string>
     <string name="download_playlist_target">Into %1$s</string>
     <string name="download_playlist_name_invalid">That name can\'t be used for a folder.</string>
     <string name="download_playlist_name_taken">A playlist with that name already exists.</string>

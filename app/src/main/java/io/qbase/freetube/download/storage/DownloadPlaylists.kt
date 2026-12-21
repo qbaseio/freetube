@@ -267,3 +267,19 @@ fun exportPlaylist(row: DownloadEntity): String =
 /** Whether unfinished downloads still target [playlist] (case ignored), which keeps it from being deleted. */
 fun hasUnfinishedDownloads(rows: List<DownloadEntity>, playlist: String): Boolean =
     rows.any { it.status != DownloadStatus.COMPLETED && exportPlaylist(it).equals(playlist, ignoreCase = true) }
+
+/**
+ * The [videoIds] a playlist batch skips (DESIGN.md §6.2): those [playlist] already holds a file of, or that an
+ * unfinished download will put there.
+ */
+fun alreadyInOrQueued(
+    playlists: List<DownloadPlaylist>,
+    rows: List<DownloadEntity>,
+    playlist: String?,
+    videoIds: Collection<String>,
+): Set<String> {
+    playlist ?: return emptySet()
+    val queued = rows.filter { it.status != DownloadStatus.COMPLETED && it.playlist.equals(playlist, ignoreCase = true) }
+        .mapTo(HashSet()) { it.videoId }
+    return videoIds.filter { it in queued || alreadyInPlaylist(playlists, playlist, it) }.toSet()
+}

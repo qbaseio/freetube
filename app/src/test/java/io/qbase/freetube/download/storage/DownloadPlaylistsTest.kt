@@ -185,6 +185,21 @@ class DownloadPlaylistsTest {
     }
 
     @Test
+    fun `a batch skips videos already in the playlist or on their way there`() {
+        val f = file("Book", "x [AAAAAAAAAAA].m4a")
+        val playlists = mergeScan(scan(folder(null), folder("Book", f)), emptyList(), PlaylistSort.NAME).playlists
+        val rows = listOf(
+            row(1, "BBBBBBBBBBB", null, DownloadStatus.QUEUED, playlist = "BOOK"),
+            row(2, "CCCCCCCCCCC", null, DownloadStatus.PAUSED, playlist = "Other"),
+        )
+        val ids = listOf("AAAAAAAAAAA", "BBBBBBBBBBB", "CCCCCCCCCCC", "DDDDDDDDDDD")
+        assertEquals(setOf("AAAAAAAAAAA", "BBBBBBBBBBB"), alreadyInOrQueued(playlists, rows, "Book", ids))
+        assertEquals(setOf("CCCCCCCCCCC"), alreadyInOrQueued(playlists, rows, "other", ids))
+        // No playlist chosen yet: nothing to compare with.
+        assertEquals(emptySet<String>(), alreadyInOrQueued(playlists, rows, null, ids))
+    }
+
+    @Test
     fun `only Download FreeTube on main storage is accepted`() {
         val authority = EXTERNAL_STORAGE_AUTHORITY
         assertTrue(isFreeTubeFolder(authority, "primary:Download/FreeTube"))

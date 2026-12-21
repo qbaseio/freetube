@@ -9,9 +9,11 @@ import io.qbase.freetube.data.repository.DownloadRepository
 import io.qbase.freetube.download.DownloadChoices
 import io.qbase.freetube.download.DownloadSpec
 import io.qbase.freetube.download.downloadChoices
+import io.qbase.freetube.download.batchDownloadChoices as batchChoices
 import io.qbase.freetube.download.defaultDownloadCaption
 import io.qbase.freetube.download.storage.DownloadFolder
 import io.qbase.freetube.download.storage.DownloadLibrary
+import io.qbase.freetube.download.storage.alreadyInOrQueued
 import io.qbase.freetube.download.storage.alreadyInPlaylist
 import io.qbase.freetube.download.storage.defaultSaveTo
 import io.qbase.freetube.download.storage.saveToChoices
@@ -38,6 +40,8 @@ sealed interface DownloadSheetEvent {
     /** Another folder than Download/FreeTube was picked. */
     data object WrongFolder : DownloadSheetEvent
     data object DownloadQueued : DownloadSheetEvent
+    /** A playlist batch was queued: [queued] of the [requested] not already in the playlist (the rest are paused). */
+    data class BatchQueued(val queued: Int, val requested: Int) : DownloadSheetEvent
     data object FolderUnusable : DownloadSheetEvent
 }
 
@@ -65,19 +69,21 @@ class DownloadSheetController private constructor(
     private val _events = Channel<DownloadSheetEvent>(Channel.BUFFERED)
     val events: Flow<DownloadSheetEvent> = _events.receiveAsFlow()
 
-    /** The video the sheet is open for. */
-    private val video = MutableStateFlow<VideoSummary?>(null)
+    /** The videos the sheet is open for: one, or a playlist batch in playlist order. */
+    private val videos = MutableStateFlow<List<VideoSummary>>(emptyList())
 
     /** The playlist chosen in the sheet; null until one is chosen, and none means no download (DESIGN.md §6.8). */
     private val savePlaylist = MutableStateFlow<String?>(null)
 
     /** The sheet's **Save to** row. */
     val saveTarget: StateFlow<SaveTarget> =
-        combine(library.state, downloads.downloads, savePlaylist, video) { lib, rows, selected, video ->
+        combine(library.state, downloads.downloads, savePlaylist, videos) { lib, rows, selected, videos ->
+            val batch = videos.size > 1
             SaveTarget(
                 playlists = saveToChoices(lib.playlists, rows),
                 selected = selected,
-                alreadyThere = video != null && alreadyInPlaylist(lib.playlists, selected, video.id),
+                alreadyThere = !batch && videos.any { alreadyInPlaylist(lib.playlists, selected, it.id) },
+                skipCount = if (batch) alreadyInOrQueued(lib.playlists, rows, selected, videos.map { it.id }).size else 0,
             )
         }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), SaveTarget())
 
@@ -90,15 +96,19 @@ class DownloadSheetController private constructor(
     private var pendingDownload: PendingDownload? = null
 
     private data class PendingDownload(
-        val video: VideoSummary,
+        val videos: List<VideoSummary>,
         val spec: DownloadSpec,
         val estimatedBytes: Long?,
         val playlist: String,
+        val batch: Boolean,
     )
 
     /** The sheet opened for [video]: rescan the playlists and preselect the one used last. */
-    fun onSheetOpened(video: VideoSummary) {
-        this.video.value = video
+    fun onSheetOpened(video: VideoSummary) = onSheetOpened(listOf(video))
+
+    /** The sheet opened for [videos], a playlist batch in playlist order (DESIGN.md §6.2). */
+    fun onSheetOpened(videos: List<VideoSummary>) {
+        this.videos.value = videos
         _caption.value = null
         scope.launch {
             val prefs = settings.settings.first()
@@ -127,9 +137,19 @@ class DownloadSheetController private constructor(
 
     /** Downloads [video] into the chosen playlist; the sheet offers no option until one is chosen. */
     fun download(video: VideoSummary, spec: DownloadSpec, estimatedBytes: Long?) {
-        val playlist = savePlaylist.value ?: return
+        start(PendingDownload(listOf(video), spec, estimatedBytes, savePlaylist.value ?: return, batch = false))
+    }
+
+    /**
+     * Downloads [videos] into the chosen playlist, in their order (DESIGN.md §6.2), skipping those already there or
+     * on their way there.
+     */
+    fun downloadAll(videos: List<VideoSummary>, spec: DownloadSpec) {
+        start(PendingDownload(videos, spec, null, savePlaylist.value ?: return, batch = true))
+    }
+
+    private fun start(pending: PendingDownload) {
         scope.launch {
-            val pending = PendingDownload(video, spec, estimatedBytes, playlist)
             if (folder.isUsable()) {
                 enqueue(pending)
             } else {
@@ -156,10 +176,20 @@ class DownloadSheetController private constructor(
     }
 
     private suspend fun enqueue(download: PendingDownload) {
-        downloads.enqueue(download.video, download.spec, download.estimatedBytes, download.playlist)
+        if (download.batch) {
+            val skip = alreadyInOrQueued(library.state.value.playlists, downloads.downloads.first(), download.playlist, download.videos.map { it.id })
+            val wanted = download.videos.filter { it.id !in skip }
+            val queued = downloads.enqueueAll(wanted, download.spec, download.playlist)
+            _events.send(DownloadSheetEvent.BatchQueued(queued, wanted.size))
+        } else {
+            downloads.enqueue(download.videos.single(), download.spec, download.estimatedBytes, download.playlist)
+            _events.send(DownloadSheetEvent.DownloadQueued)
+        }
         settings.update { it.copy(downloadLastPlaylist = download.playlist) }
-        _events.send(DownloadSheetEvent.DownloadQueued)
     }
+
+    /** How many more downloads can be queued now (DESIGN.md §6.5). */
+    fun freeSlots(): Int = downloads.freeSlots()
 }
 
 /** The download sheet's choices for [detail], with the download defaults from Settings. */
@@ -171,5 +201,16 @@ suspend fun SettingsRepository.downloadChoices(detail: VideoDetail): DownloadCho
         prefs.downloadDefaultVideoHeight,
         VideoCodecFamily.valueOf(prefs.downloadPreferredVideoCodec.name),
         prefs.downloadDefaultAudioFormat,
+    )
+}
+
+/** The download sheet's choices for a playlist batch, with the download and caption defaults from Settings. */
+suspend fun SettingsRepository.batchDownloadChoices(): DownloadChoices {
+    val prefs = settings.first()
+    return batchChoices(
+        prefs.downloadDefaultVideoHeight,
+        VideoCodecFamily.valueOf(prefs.downloadPreferredVideoCodec.name),
+        prefs.downloadDefaultAudioFormat,
+        listOfNotNull(prefs.captionLanguage, Locale.getDefault().language.takeIf { it.isNotEmpty() }),
     )
 }

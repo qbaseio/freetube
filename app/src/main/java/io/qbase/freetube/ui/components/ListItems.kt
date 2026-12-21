@@ -1,6 +1,12 @@
 package io.qbase.freetube.ui.components
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -120,24 +126,31 @@ fun VideoRow(
     progress: Float? = null,
     trailing: (@Composable () -> Unit)? = null,
     nowPlaying: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
+    /** Non-null while a list is in selection mode: a check circle shows on the thumbnail and the ⋮ menu hides. */
+    selected: Boolean? = null,
 ) {
     Row(
         modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .then(if (selected == true) Modifier.background(MaterialTheme.colorScheme.secondaryContainer) else Modifier)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 16.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Column(Modifier.width(168.dp)) {
-            VideoThumbnail(
-                url = video.thumbnailUrl,
-                durationSec = video.durationSec,
-                isLive = video.isLive,
-                isShort = video.isShort,
-                modifier = Modifier.fillMaxWidth(),
-                badgeIcon = if (nowPlaying) painterResource(R.drawable.ic_equalizer) else null,
-                badgeIconDescription = if (nowPlaying) stringResource(R.string.playlist_now_playing) else null,
-            )
+            Box {
+                VideoThumbnail(
+                    url = video.thumbnailUrl,
+                    durationSec = video.durationSec,
+                    isLive = video.isLive,
+                    isShort = video.isShort,
+                    modifier = Modifier.fillMaxWidth(),
+                    badgeIcon = if (nowPlaying) painterResource(R.drawable.ic_equalizer) else null,
+                    badgeIconDescription = if (nowPlaying) stringResource(R.string.playlist_now_playing) else null,
+                )
+                if (selected != null) SelectionMark(selected, Modifier.align(Alignment.TopStart).padding(6.dp))
+            }
             if (progress != null) {
                 LinearProgressIndicator(
                     progress = { progress },
@@ -152,8 +165,36 @@ fun VideoRow(
             SecondaryText(videoStatsLine(video))
         }
         when {
+            selected != null -> Unit
             trailing != null -> trailing()
             onMenu != null -> MenuButton(onMenu)
+        }
+    }
+}
+
+/** A filled check circle when [selected], else an empty ring, over a thumbnail. */
+@Composable
+private fun SelectionMark(selected: Boolean, modifier: Modifier = Modifier) {
+    val shape = CircleShape
+    Box(
+        modifier
+            .size(24.dp)
+            .then(
+                if (selected) {
+                    Modifier.background(MaterialTheme.colorScheme.primary, shape)
+                } else {
+                    Modifier.background(Color.Black.copy(alpha = 0.35f), shape).border(2.dp, Color.White, shape)
+                },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (selected) {
+            Icon(
+                painterResource(R.drawable.ic_check),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.size(16.dp),
+            )
         }
     }
 }

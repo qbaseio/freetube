@@ -31,25 +31,46 @@ class DownloadRepository @Inject constructor(
 
     /** Queues a download into [playlist], a folder name in Download/FreeTube; every download has one (DESIGN.md §6.8). */
     suspend fun enqueue(video: VideoSummary, spec: DownloadSpec, estimatedBytes: Long?, playlist: String): Long {
-        val now = System.currentTimeMillis()
-        val id = dao.insert(
-            DownloadEntity(
-                videoId = video.id,
-                title = video.title,
-                channel = video.channelName,
-                thumbnailUrl = video.thumbnailUrl,
-                durationMs = video.durationSec?.times(1000),
-                kind = if (spec is DownloadSpec.Video) DownloadKind.VIDEO else DownloadKind.AUDIO,
-                specJson = spec.toJson(),
-                status = DownloadStatus.QUEUED,
-                createdAt = now,
-                updatedAt = now,
-                playlist = playlist,
-            ),
-        )
+        val id = dao.insert(entity(video, spec, playlist, System.currentTimeMillis()))
         scheduler.schedule(id, estimatedBytes)
         return id
     }
+
+    /**
+     * Queues [videos] into [playlist] in their order, as a playlist batch (DESIGN.md §6.2): ids and creation times
+     * grow along the list, and download slots go to the lowest id first (§6.5), so they start in that order.
+     * A video whose job the system refuses is left paused, to resume later. Returns how many were scheduled.
+     */
+    suspend fun enqueueAll(videos: List<VideoSummary>, spec: DownloadSpec, playlist: String): Int {
+        val now = System.currentTimeMillis()
+        val ids = videos.mapIndexed { index, video -> dao.insert(entity(video, spec, playlist, now + index)) }
+        var scheduled = 0
+        for (id in ids) {
+            if (scheduler.schedule(id, null)) {
+                scheduled++
+            } else {
+                dao.setStatus(id, DownloadStatus.PAUSED, System.currentTimeMillis())
+            }
+        }
+        return scheduled
+    }
+
+    /** How many more downloads can be queued now (DESIGN.md §6.5). */
+    fun freeSlots(): Int = scheduler.freeSlots()
+
+    private fun entity(video: VideoSummary, spec: DownloadSpec, playlist: String, now: Long) = DownloadEntity(
+        videoId = video.id,
+        title = video.title,
+        channel = video.channelName,
+        thumbnailUrl = video.thumbnailUrl,
+        durationMs = video.durationSec?.times(1000),
+        kind = if (spec is DownloadSpec.Video) DownloadKind.VIDEO else DownloadKind.AUDIO,
+        specJson = spec.toJson(),
+        status = DownloadStatus.QUEUED,
+        createdAt = now,
+        updatedAt = now,
+        playlist = playlist,
+    )
 
     suspend fun pause(id: Long) {
         dao.setStatus(id, DownloadStatus.PAUSED, System.currentTimeMillis())
