@@ -1,0 +1,5 @@
+Let's support the feature to allow user selects multiple episodes of the playlist to download. The download should keep the order as the YouTube playlist. Suggest the UX design flow for this feature. Ask me antthing is still unclear to you
+
+---
+
+commit to the feature branch

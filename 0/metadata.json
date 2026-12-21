@@ -1,0 +1,70 @@
+{
+  "cli_version": "0.14.1",
+  "checkpoint_id": "01MAB65Z0B7XNWQTT5T3CPN5SP",
+  "session_id": "b49c1a9f-6ec5-461a-9a85-05bafbeeec17",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-21T02:16:40.500402043Z",
+  "branch": "feature/menu-download",
+  "checkpoints_count": 2,
+  "save_step_count": 1,
+  "files_touched": [
+    "CLAUDE.md",
+    "app/src/main/java/io/qbase/freetube/data/repository/DownloadRepository.kt",
+    "app/src/main/java/io/qbase/freetube/download/DownloadJobService.kt",
+    "app/src/main/java/io/qbase/freetube/download/DownloadScheduler.kt",
+    "app/src/main/java/io/qbase/freetube/download/DownloadSelection.kt",
+    "app/src/main/java/io/qbase/freetube/download/DownloadSlots.kt",
+    "app/src/main/java/io/qbase/freetube/download/storage/DownloadPlaylists.kt",
+    "app/src/main/java/io/qbase/freetube/ui/components/ListItems.kt",
+    "app/src/main/java/io/qbase/freetube/ui/download/DownloadSheet.kt",
+    "app/src/main/java/io/qbase/freetube/ui/download/DownloadSheetController.kt",
+    "app/src/main/java/io/qbase/freetube/ui/download/DownloadSheetHost.kt",
+    "app/src/main/java/io/qbase/freetube/ui/screen/downloads/DownloadsViewModel.kt",
+    "app/src/main/java/io/qbase/freetube/ui/screen/playlist/PlaylistScreen.kt",
+    "app/src/main/java/io/qbase/freetube/ui/screen/playlist/PlaylistSelection.kt",
+    "app/src/main/java/io/qbase/freetube/ui/screen/playlist/PlaylistViewModel.kt",
+    "app/src/main/res/values/strings.xml",
+    "app/src/test/java/io/qbase/freetube/download/DownloadSelectionTest.kt",
+    "app/src/test/java/io/qbase/freetube/download/DownloadSlotsTest.kt",
+    "app/src/test/java/io/qbase/freetube/download/storage/DownloadPlaylistsTest.kt",
+    "app/src/test/java/io/qbase/freetube/ui/screen/playlist/PlaylistSelectionTest.kt",
+    "docs/DESIGN.md"
+  ],
+  "agent": "Claude Code",
+  "model": "claude-opus-5-5",
+  "turn_id": "66563e4b9519",
+  "checkpoint_transcript_start": 749,
+  "transcript_lines_at_start": 749,
+  "compact_transcript_start": 64,
+  "token_usage": {
+    "input_tokens": 112,
+    "cache_creation_tokens": 136123,
+    "cache_read_tokens": 13769002,
+    "output_tokens": 45662,
+    "api_call_count": 56
+  },
+  "session_token_usage": {
+    "input_tokens": 224,
+    "cache_creation_tokens": 298848,
+    "cache_read_tokens": 19953783,
+    "output_tokens": 75466,
+    "api_call_count": 111
+  },
+  "redaction": {
+    "replacements": 29,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 24,
+      "key_context": 5,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "session_metrics": {
+    "turn_count": 3
+  }
+}
