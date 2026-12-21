@@ -178,3 +178,60 @@ private fun AudioStream.isAac() = codec?.lowercase()?.startsWith("mp4a") == true
 
 private fun sizeOf(contentLength: Long?, bitrate: Int, durationSec: Long?): Long? =
     contentLength ?: durationSec?.takeIf { bitrate > 0 }?.let { it * bitrate / 8 }
+
+/** Everything the download sheet offers for one video (DESIGN.md §6.2), defaults included. */
+data class DownloadChoices(
+    val videoOptions: List<VideoDownloadOption>,
+    val audioOptions: List<AudioDownloadOption>,
+    /** The options the download defaults in Settings pick; listed first in the sheet. */
+    val defaultVideo: VideoDownloadOption?,
+    val defaultAudio: AudioDownloadOption?,
+    val captions: List<CaptionTrack>,
+)
+
+/** The sheet's choices for [streams], with the defaults from Settings ([maxHeight], [codec], [audioFormat]). */
+fun downloadChoices(
+    streams: StreamSet,
+    durationSec: Long?,
+    maxHeight: Int,
+    codec: VideoCodecFamily,
+    audioFormat: AudioDownloadFormat,
+): DownloadChoices {
+    val video = videoDownloadOptions(streams, durationSec)
+    val audio = audioDownloadOptions(streams, durationSec)
+    return DownloadChoices(
+        videoOptions = video,
+        audioOptions = audio,
+        defaultVideo = defaultVideoOption(video, maxHeight, codec),
+        defaultAudio = defaultAudioOption(audio, audioFormat),
+        captions = streams.captions,
+    )
+}
+
+/** The heights a playlist batch offers; each video falls back to its best height below the one chosen. */
+val BATCH_HEIGHTS = listOf(2160, 1440, 1080, 720, 480, 360, 240, 144)
+
+/**
+ * The download sheet's choices for a playlist batch (DESIGN.md §6.2), whose videos' streams aren't loaded: every
+ * height in [codec] and every audio format, without sizes, the Settings defaults first. A height asks for 60 fps,
+ * so a video gets its best frame rate at that height ([selectVideo]); a missing height or codec falls back the same
+ * way. [captionLanguages] become language-only tracks: a video without that language gets none.
+ */
+fun batchDownloadChoices(
+    maxHeight: Int,
+    codec: VideoCodecFamily,
+    audioFormat: AudioDownloadFormat,
+    captionLanguages: List<String>,
+): DownloadChoices {
+    val video = BATCH_HEIGHTS.map { VideoDownloadOption(DownloadSpec.Video(it, BATCH_FPS, codec), null) }
+    val audio = AudioDownloadFormat.entries.map { AudioDownloadOption(DownloadSpec.Audio(it), null) }
+    return DownloadChoices(
+        videoOptions = video,
+        audioOptions = audio,
+        defaultVideo = defaultVideoOption(video, maxHeight, codec),
+        defaultAudio = defaultAudioOption(audio, audioFormat),
+        captions = captionLanguages.distinctBy { it.lowercase() }.map { CaptionTrack("", it, it, false) },
+    )
+}
+
+private const val BATCH_FPS = 60

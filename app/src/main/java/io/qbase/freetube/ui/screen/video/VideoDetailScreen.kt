@@ -50,9 +50,8 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import io.qbase.freetube.R
-import io.qbase.freetube.ui.download.DownloadSheet
-import io.qbase.freetube.ui.download.rememberFreeTubeFolderGrant
-import io.qbase.freetube.ui.download.rememberNotificationPermissionRequest
+import io.qbase.freetube.ui.download.DownloadSheetEvents
+import io.qbase.freetube.ui.download.DownloadSheetHost
 import io.qbase.freetube.ui.player.VideoPlayer
 import io.qbase.freetube.ui.player.rememberPlayerObservation
 import io.qbase.freetube.core.model.VideoDetail
@@ -214,44 +213,12 @@ fun VideoDetailScreen(
         controller?.let { QueueSheet(it, onOpenVideo = actions.openVideo, onDismiss = { showQueue = false }) }
     }
     val snackbar = remember { SnackbarHostState() }
-    val folderGrant = rememberFreeTubeFolderGrant(viewModel::onFolderPicked)
-    val askNotifications = rememberNotificationPermissionRequest()
-    val queued = stringResource(R.string.download_queued)
-    val folderFailed = stringResource(R.string.download_folder_failed)
-    LaunchedEffect(viewModel) {
-        viewModel.events.collect { event ->
-            when (event) {
-                is VideoDetailEvent.NeedFolder -> folderGrant.request(event.folderExists)
-                VideoDetailEvent.WrongFolder -> folderGrant.refused()
-                VideoDetailEvent.DownloadQueued -> snackbar.showSnackbar(queued)
-                VideoDetailEvent.FolderUnusable -> snackbar.showSnackbar(folderFailed)
-            }
-        }
-    }
-    val saveTarget by viewModel.saveTarget.collectAsStateWithLifecycle()
-    val downloadCaption by viewModel.downloadCaption.collectAsStateWithLifecycle()
-    LaunchedEffect(showSheet) { if (showSheet) viewModel.onDownloadSheetOpened() }
+    DownloadSheetEvents(viewModel.downloadSheet, snackbar)
     if (showSheet && loaded != null) {
-        DownloadSheet(
-            videoOptions = loaded.videoDownloads,
-            audioOptions = loaded.audioDownloads,
-            defaultVideo = loaded.defaultVideoDownload,
-            defaultAudio = loaded.defaultAudioDownload,
-            saveTo = saveTarget,
-            onSaveTo = viewModel::selectSavePlaylist,
-            captions = loaded.detail.streams.captions,
-            caption = downloadCaption,
-            onCaption = viewModel::selectDownloadCaption,
-            onVideo = {
-                showSheet = false
-                askNotifications()
-                viewModel.download(it.spec, it.estimatedBytes)
-            },
-            onAudio = {
-                showSheet = false
-                askNotifications()
-                viewModel.download(it.spec, it.estimatedBytes)
-            },
+        DownloadSheetHost(
+            video = loaded.detail.summary,
+            choices = loaded.downloads,
+            controller = viewModel.downloadSheet,
             onDismiss = { showSheet = false },
         )
     }

@@ -1,6 +1,14 @@
 package io.qbase.freetube.ui.screen.playlist
 
 import android.content.Intent
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.pluralStringResource
+import io.qbase.freetube.ui.download.BatchDownloadSheetHost
+import io.qbase.freetube.ui.download.DownloadSheetEvents
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -80,6 +88,9 @@ fun PlaylistScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val items = viewModel.items.collectAsLazyPagingItems()
     val saving by viewModel.saving.collectAsStateWithLifecycle()
+    val selection by viewModel.selection.collectAsStateWithLifecycle()
+    val batch by viewModel.batch.collectAsStateWithLifecycle()
+    val haptics = LocalHapticFeedback.current
     val emptyText = stringResource(R.string.playlist_empty)
     val snackbar = remember { SnackbarHostState() }
     val resources = LocalResources.current
@@ -120,17 +131,37 @@ fun PlaylistScreen(
         }
     }
     val loaded = state as? PlaylistUiState.Loaded
+    // Selecting episodes for a batch download (DESIGN.md §6.2): Back ends it first.
+    BackHandler(enabled = selection.active, onBack = viewModel::clearSelection)
+    DownloadSheetEvents(viewModel.downloadSheet, snackbar)
+    batch?.let {
+        BatchDownloadSheetHost(
+            videos = it.videos,
+            choices = it.choices,
+            controller = viewModel.downloadSheet,
+            onDismiss = viewModel::closeBatch,
+            onDone = viewModel::clearSelection,
+        )
+    }
+    val loadedVideoIds = {
+        items.itemSnapshotList.items.filterIsInstance<ListItem.Video>().map { it.video.id }
+    }
 
     Box(Modifier.fillMaxSize()) {
         when (val s = state) {
             PlaylistUiState.Loading -> FullScreenLoading()
             is PlaylistUiState.Error -> FullScreenError(s.error, onRetry = viewModel::load)
-            is PlaylistUiState.Loaded -> LazyColumn(state = listState, contentPadding = PaddingValues(bottom = 16.dp)) {
+            is PlaylistUiState.Loaded -> LazyColumn(
+                state = listState,
+                // Room for the Download bar while selecting.
+                contentPadding = PaddingValues(bottom = if (selection.active) 88.dp else 16.dp),
+            ) {
                 item(key = "header") {
                     PlaylistHeader(
                         s.playlist,
                         actions,
                         saving = saving,
+                        enabled = !selection.active,
                         onPlay = { playFrom(null) },
                         onSave = viewModel::saveToLibrary,
                         onShare = { share(s.playlist) },
@@ -138,7 +169,17 @@ fun PlaylistScreen(
                 }
                 pagedItems(items, key = ListItem::url, emptyText = emptyText) { item ->
                     if (item is ListItem.Video) {
-                        VideoRow(item.video, onClick = { playFrom(item) }, onMenu = { actions.openVideoMenu(item.video) })
+                        val id = item.video.id
+                        VideoRow(
+                            item.video,
+                            onClick = { if (selection.active) viewModel.toggleSelected(id) else playFrom(item) },
+                            onMenu = { actions.openVideoMenu(item.video) },
+                            onLongClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                viewModel.longPress(loadedVideoIds(), id)
+                            },
+                            selected = if (selection.active) id in selection.ids else null,
+                        )
                     } else {
                         ListItemRow(item, actions)
                     }
@@ -146,7 +187,7 @@ fun PlaylistScreen(
             }
         }
         // Over the dark header the bar is see-through with light icons; past it, a plain bar with the name.
-        val overHeader = loaded != null && !pastHeader
+        val overHeader = loaded != null && !pastHeader && !selection.active
         val bar = @Composable {
             TopAppBar(
                 title = {
@@ -173,9 +214,40 @@ fun PlaylistScreen(
                 },
             )
         }
-        if (overHeader) FreeTubeTheme(darkTheme = true, bar) else bar()
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+        when {
+            selection.active -> SelectionBar(selection.ids.size, onExit = viewModel::clearSelection)
+            overHeader -> FreeTubeTheme(darkTheme = true, bar)
+            else -> bar()
+        }
+        if (selection.active) {
+            Surface(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), tonalElevation = 3.dp, shadowElevation = 3.dp) {
+                Button(
+                    onClick = { viewModel.openBatch(items.itemSnapshotList.items) },
+                    modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
+                ) {
+                    Icon(painterResource(R.drawable.ic_download), contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.selection_download, selection.ids.size))
+                }
+            }
+        }
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = if (selection.active) 72.dp else 0.dp))
     }
+}
+
+/** The top bar while selecting episodes: exit, and how many are selected. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SelectionBar(count: Int, onExit: () -> Unit) {
+    TopAppBar(
+        title = { Text(pluralStringResource(R.plurals.selection_count, count, count)) },
+        navigationIcon = {
+            IconButton(onClick = onExit) {
+                Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.selection_exit))
+            }
+        },
+        actions = { TextButton(onClick = onExit) { Text(stringResource(R.string.selection_clear)) } },
+    )
 }
 
 @Composable
@@ -183,6 +255,7 @@ private fun PlaylistHeader(
     playlist: PlaylistDetail,
     actions: BrowseActions,
     saving: Boolean,
+    enabled: Boolean,
     onPlay: () -> Unit,
     onSave: () -> Unit,
     onShare: () -> Unit,
@@ -239,12 +312,12 @@ private fun PlaylistHeader(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         // primary is white in the dark theme: a white pill with black text, like YouTube's Play.
-                        Button(onClick = onPlay, modifier = Modifier.weight(1f)) {
+                        Button(onClick = onPlay, enabled = enabled, modifier = Modifier.weight(1f)) {
                             Icon(painterResource(R.drawable.ic_play_arrow), contentDescription = null, modifier = Modifier.size(20.dp))
                             Spacer(Modifier.width(8.dp))
                             Text(stringResource(R.string.action_play))
                         }
-                        FilledTonalIconButton(onClick = onSave, enabled = !saving) {
+                        FilledTonalIconButton(onClick = onSave, enabled = enabled && !saving) {
                             if (saving) {
                                 CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                             } else {
@@ -254,7 +327,7 @@ private fun PlaylistHeader(
                                 )
                             }
                         }
-                        FilledTonalIconButton(onClick = onShare) {
+                        FilledTonalIconButton(onClick = onShare, enabled = enabled) {
                             Icon(painterResource(R.drawable.ic_share), contentDescription = stringResource(R.string.action_share))
                         }
                     }

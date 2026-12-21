@@ -88,7 +88,8 @@ class DownloadsViewModel @Inject constructor(
         refreshing,
     ) { downloads, lib, folder, busy, refreshing ->
         DownloadsUiState(
-            inProgress = downloads.filter { it.status != DownloadStatus.COMPLETED },
+            // In queue order, as they start (DESIGN.md §6.5): a playlist batch reads in its YouTube order.
+            inProgress = downloads.filter { it.status != DownloadStatus.COMPLETED }.sortedBy { it.id },
             playlists = lib.playlists,
             elsewhere = lib.elsewhere,
             folder = folder,

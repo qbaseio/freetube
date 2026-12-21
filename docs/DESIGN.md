@@ -216,7 +216,7 @@ Everything is local: there is no account and nothing leaves the device apart fro
 
 ### 5.5 Video actions in lists
 
-Every video row and card has a ⋮ menu: **Play next**, **Add to queue** (§7.4) and **Save to playlist** (§5.4). The video page has **Download · Save** (and **Queue · n** while several videos are queued) plus **Subscribe** in its channel row; the channel page has **Subscribe** in its header. The menu, the save dialog and the queue sheet are hosted once by the nav host (`LibraryActionsViewModel`) and reached through `BrowseActions`.
+Every video row and card has a ⋮ menu: **Download** (§6.2), **Play next**, **Add to queue** (§7.4) and **Save to playlist** (§5.4). The menu only knows the row's `VideoSummary`, so **Download** opens the download sheet at once with a spinner while `MenuDownloadViewModel` loads the video's streams (an error shows in the sheet with Retry, and a bot-check button when one applies), then shows the same options as the video page. The video page has **Download · Save** (and **Queue · n** while several videos are queued) plus **Subscribe** in its channel row; the channel page has **Subscribe** in its header. The menu, the save dialog and the queue sheet are hosted once by the nav host (`LibraryActionsViewModel`) and reached through `BrowseActions`.
 
 ## 6. Downloads with ffmpeg
 
@@ -231,7 +231,7 @@ For audio downloads the user can pick a format and bitrate YouTube does not serv
 
 ### 6.2 User-facing options
 
-When the user taps **Download**, a bottom sheet offers:
+When the user taps **Download** (on the video page, or in a video's ⋮ menu, §5.4), a bottom sheet offers:
 
 - **Video**: each available resolution/fps (e.g. 2160p60, 1440p, 1080p60, 1080p, 720p, 480p, 360p, 240p, 144p), showing the codec (AV1 / VP9 / H.264) and the estimated size. The best audio stream is muxed in automatically.
   - Output container: MP4 (H.264/AV1 + AAC/Opus) or MKV/WebM (VP9/AV1 + Opus). The app picks a compatible container automatically, and the user can override it in Settings.
@@ -241,6 +241,14 @@ When the user taps **Download**, a bottom sheet offers:
 - **Save to** (M9): the download playlist the file goes into, an existing one or a new one. Since M10 a playlist is required (§6.8).
 - **Captions** (M11, video only): one of the video's caption tracks to embed, or None (§16.4). Preselected: the track the player would show while captions are on, else None.
 - Options: embed thumbnail as cover art (audio), embed metadata (title, artist=channel, date).
+- **Playlist batch** (several episodes of a YouTube playlist at once):
+  - On a playlist page, a long-press on an episode starts selecting it (haptic tick). The top bar becomes ✕ · "N selected" · Clear, and a bottom bar shows **Download (N)**. The header's Play / Save / Share are disabled meanwhile.
+  - A tap toggles an episode; removing the last one ends the selection. A long-press on another episode selects every loaded episode between it and the last long-pressed one (`PlaylistSelection`, pure, tested). Back or ✕ ends the selection. There is no Select all: ranges cover the loaded pages.
+  - **Download (N)** opens the same sheet, titled "Download N episodes", with one choice for all of them (`batchDownloadChoices`, pure, tested). The episodes' streams aren't loaded, so it lists "Up to 2160p … 144p" in the Settings codec and every audio format, without sizes. Each episode's job then picks its best stream at or below the height, falling back across codecs (`selectVideo`). Captions offer the remembered and the device language; an episode without that language gets none.
+  - Save to preselects the last-used playlist. Episodes that playlist already holds, or that an unfinished download will put there, are skipped, and the row says how many (`alreadyInOrQueued`, pure, tested).
+  - The episodes are queued **in playlist order**, whatever order they were picked in (`DownloadRepository.enqueueAll`), and start in that order (§6.5). File names are not changed: in the download playlist the files sort by name (§6.8), which matches YouTube's order only when the titles carry episode numbers.
+  - The system allows 150 pending jobs per app (§6.5): if the batch doesn't fit in what is free, the options are disabled and the sheet says how many can be queued now.
+- Both entry points share the sheet's logic: `DownloadSheetController` (Save to, caption preselection, the first-download folder grant, enqueue) inside each ViewModel, `DownloadSheetHost` / `DownloadSheetEvents` in the UI, and `downloadChoices` (pure, tested) for the options and defaults.
 - **Defaults** (M6): the sheet lists first, labelled *Default*, the video option the Settings defaults pick (`defaultVideoOption`: the highest height up to `download.defaultVideoHeight`, in `download.preferredVideoCodec` if that height has it, else the most compatible codec; the smallest option if all are taller) and the audio option in `download.defaultAudioFormat` (else the original M4A).
 
 ### 6.3 Shipping ffmpeg
@@ -329,6 +337,8 @@ Why the app downloads first and does not point ffmpeg at the URLs: ffmpeg's HTTP
 
 - Run downloads as a **JobScheduler user-initiated data transfer (UIDT) job** (`JobInfo.Builder#setUserInitiated(true)`, `RUN_USER_INITIATED_JOBS` permission, network constraint, `setEstimatedNetworkBytes`). This is the platform-recommended mechanism for user-started transfers. It shows a required notification (`setNotification` in `onStartJob`) and is not subject to the time limit that applies to `dataSync` foreground services. Jobs are persisted (`RECEIVE_BOOT_COMPLETED`), so they survive a reboot.
 - One job per download, scheduled right away. A UIDT job can only be scheduled while the app is visible, so the concurrency cap (`download.maxConcurrent`, default 2) is applied inside `DownloadJobService`: a job waits for a free slot and shows "Queued" meanwhile.
+- Slots go to the **lowest waiting download id** (`nextToRun`, pure, tested). Ids grow with enqueue order, so downloads start in the order they were queued, a playlist batch in its YouTube order, whatever order JobScheduler starts the jobs in. A job waits 0.5 s before competing so jobs scheduled together have all registered. The Downloads tab lists unfinished downloads in that order too.
+- JobScheduler refuses more than **150 pending jobs per app**. `DownloadScheduler.freeSlots()` reports what is left (keeping 10 spare), `schedule` returns false instead of throwing past the limit, and a batch row whose job is refused is left paused, to resume later.
 - **Network loss**: the system stops the job (connectivity constraint) and `onStopJob` returns `true`, so it is rescheduled for when the network is back, without a backoff penalty. Progress is kept in the part files and the status shows "Waiting for network". If a run instead ends with a network error while still running, the job waits up to a minute for a validated network and tries again in the same job, so it doesn't pay a backoff either. Real failures use a linear 30 s backoff.
 - **Pause** sets PAUSED and cancels the job; the part files stay. **Resume** schedules it again. **Cancel** cancels the job and deletes the row and its work folder. A stop from the system's task manager (`STOP_REASON_USER`) counts as a pause.
 - The ffmpeg step also runs inside the job. If the job is stopped mid-process, it re-runs from scratch, because muxing is fast and idempotent.

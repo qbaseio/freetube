@@ -46,7 +46,7 @@ class DownloadJobService : JobService() {
             // This run may follow a network change: pooled connections from before it can be dead.
             http.dropIdleConnections()
             var lastUpdate = 0L
-            val result = withSlot {
+            val result = withSlot(id) {
                 var attempt: DownloadResult
                 do {
                     attempt = engine.run(id) { progress ->
@@ -115,21 +115,30 @@ class DownloadJobService : JobService() {
         return false
     }
 
-    /** Waits until fewer than `download.maxConcurrent` downloads run, then runs [block]. */
-    private suspend fun <T> withSlot(block: suspend () -> T): T {
+    /**
+     * Waits until download [id] may take one of the `download.maxConcurrent` slots, then runs [block]. Slots go to
+     * the lowest waiting id ([nextToRun]), so downloads start in the order they were queued (a playlist batch in its
+     * YouTube order) whatever order JobScheduler starts their jobs in.
+     */
+    private suspend fun <T> withSlot(id: Long, block: suspend () -> T): T {
         val max = settings.settings.first().downloadMaxConcurrent.coerceAtLeast(1)
-        while (true) {
-            val current = active.value
-            if (current < max) {
-                if (active.compareAndSet(current, current + 1)) break
-            } else {
-                active.first { it < max }
-            }
-        }
+        slots.update { it.copy(waiting = it.waiting + id) }
+        var started = false
         try {
+            // Jobs scheduled together start within moments of each other: let the earlier ones register first.
+            delay(SETTLE_MS)
+            while (true) {
+                val state = slots.value
+                if (id in nextToRun(state, max)) {
+                    if (slots.compareAndSet(state, SlotState(state.waiting - id, state.active + 1))) break
+                } else {
+                    slots.first { it != state }
+                }
+            }
+            started = true
             return block()
         } finally {
-            active.update { it - 1 }
+            slots.update { if (started) it.copy(active = it.active - 1) else it.copy(waiting = it.waiting - id) }
         }
     }
 
@@ -139,7 +148,8 @@ class DownloadJobService : JobService() {
         private const val NETWORK_WAIT_MS = 60_000L
         private const val NETWORK_POLL_MS = 1_000L
         private const val RETRY_PAUSE_MS = 3_000L
-        /** Downloads running in this process. */
-        private val active = MutableStateFlow(0)
+        private const val SETTLE_MS = 500L
+        /** Downloads waiting and running in this process. */
+        private val slots = MutableStateFlow(SlotState())
     }
 }
