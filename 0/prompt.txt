@@ -1,0 +1,5 @@
+when click the three dots icon of the episode, there must be the download option there. Currently, only "Play Next", "Add to queue", "Save to playlist" are there. Let's update the options to "Download", "Play Next", "Add to queue", "Save to playlist" . Ask me anything that is still unclear to you.
+
+---
+
+create new feature branch then commit to it

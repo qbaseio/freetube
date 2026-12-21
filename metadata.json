@@ -1,0 +1,51 @@
+{
+  "cli_version": "0.14.1",
+  "checkpoint_id": "01MAB4H73778V1HYMMF2XT38JV",
+  "strategy": "manual-commit",
+  "branch": "feature/menu-download",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "CLAUDE.md",
+    "app/src/main/java/io/qbase/freetube/download/DownloadSelection.kt",
+    "app/src/main/java/io/qbase/freetube/ui/download/DownloadSheet.kt",
+    "app/src/main/java/io/qbase/freetube/ui/download/DownloadSheetController.kt",
+    "app/src/main/java/io/qbase/freetube/ui/download/DownloadSheetHost.kt",
+    "app/src/main/java/io/qbase/freetube/ui/download/MenuDownloadViewModel.kt",
+    "app/src/main/java/io/qbase/freetube/ui/library/LibraryActions.kt",
+    "app/src/main/java/io/qbase/freetube/ui/navigation/FreeTubeNavHost.kt",
+    "app/src/main/java/io/qbase/freetube/ui/screen/video/VideoDetailScreen.kt",
+    "app/src/main/java/io/qbase/freetube/ui/screen/video/VideoDetailViewModel.kt",
+    "app/src/test/java/io/qbase/freetube/download/DownloadSelectionTest.kt",
+    "docs/DESIGN.md"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 112,
+    "cache_creation_tokens": 162725,
+    "cache_read_tokens": 6184781,
+    "output_tokens": 29804,
+    "api_call_count": 55
+  },
+  "redaction": {
+    "replacements": 8,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 5,
+      "key_context": 3,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
