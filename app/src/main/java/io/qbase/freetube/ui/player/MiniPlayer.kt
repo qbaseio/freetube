@@ -48,7 +48,8 @@ fun MiniPlayer(
 
     Surface(tonalElevation = 3.dp, modifier = modifier.fillMaxWidth()) {
         Column {
-            val duration = progress.durationMs
+            // A restored item isn't prepared yet: its duration is only in the metadata.
+            val duration = progress.durationMs.takeIf { it > 0 } ?: metadata.durationMs ?: 0
             LinearProgressIndicator(
                 progress = { if (duration > 0) (progress.currentPositionMs.toFloat() / duration).coerceIn(0f, 1f) else 0f },
                 modifier = Modifier.fillMaxWidth().height(2.dp),

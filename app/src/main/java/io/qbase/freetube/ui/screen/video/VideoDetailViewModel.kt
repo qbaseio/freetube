@@ -47,7 +47,7 @@ sealed interface VideoDetailUiState {
 
 @HiltViewModel
 class VideoDetailViewModel @Inject constructor(
-    savedStateHandle: SavedStateHandle,
+    private val savedStateHandle: SavedStateHandle,
     private val repository: VideoRepository,
     private val playerConnection: PlayerConnection,
     downloadSheetFactory: DownloadSheetController.Factory,
@@ -96,8 +96,13 @@ class VideoDetailViewModel @Inject constructor(
     /** The download sheet's state and actions (DESIGN.md §6.2). */
     val downloadSheet: DownloadSheetController = downloadSheetFactory.create(viewModelScope)
 
-    /** Opening a video page starts it once; coming back to the page later doesn't take over the player. */
-    private var autoplayed = false
+    /**
+     * Opening a video page starts it once; coming back to the page later doesn't take over the player. Saved, so a
+     * page recreated after the process was killed doesn't start playing by itself either.
+     */
+    private var autoplayed: Boolean
+        get() = savedStateHandle[KEY_AUTOPLAYED] ?: false
+        set(value) = savedStateHandle.set(KEY_AUTOPLAYED, value)
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val isSubscribed: StateFlow<Boolean> = _state
@@ -143,5 +148,9 @@ class VideoDetailViewModel @Inject constructor(
     fun play() {
         val video = (_state.value as? VideoDetailUiState.Loaded)?.detail?.summary ?: return
         viewModelScope.launch { playerConnection.play(video, history.resumePositionMs(video)) }
+    }
+
+    private companion object {
+        const val KEY_AUTOPLAYED = "autoplayed"
     }
 }

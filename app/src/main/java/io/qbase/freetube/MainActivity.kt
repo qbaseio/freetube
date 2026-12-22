@@ -13,13 +13,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import dagger.hilt.android.AndroidEntryPoint
 import io.qbase.freetube.data.extractor.YoutubeLinks
 import io.qbase.freetube.data.prefs.SettingsRepository
 import io.qbase.freetube.data.prefs.ThemeMode
+import io.qbase.freetube.data.repository.DownloadRepository
 import io.qbase.freetube.player.PlayerConnection
 import io.qbase.freetube.ui.navigation.LinkRequest
 import io.qbase.freetube.ui.navigation.FreeTubeNavHost
@@ -31,6 +34,7 @@ class MainActivity : ComponentActivity() {
 
     @Inject lateinit var playerConnection: PlayerConnection
     @Inject lateinit var settingsRepository: SettingsRepository
+    @Inject lateinit var downloads: DownloadRepository
 
     private var openDownloadsRequest by mutableIntStateOf(0)
     private var openLinkRequest by mutableStateOf<LinkRequest?>(null)
@@ -89,6 +93,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         playerConnection.connect()
+        lifecycleScope.launch { downloads.rescheduleStranded() }
     }
 
     override fun onStop() {

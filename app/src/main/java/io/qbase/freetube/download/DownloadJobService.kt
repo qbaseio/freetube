@@ -10,6 +10,7 @@ import io.qbase.freetube.data.prefs.SettingsRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -80,16 +81,17 @@ class DownloadJobService : JobService() {
     override fun onStopJob(params: JobParameters): Boolean {
         running.remove(params.jobId)?.cancel()
         val id = params.extras.getLong(EXTRA_ID, -1)
+        // NonCancellable: the service is destroyed right after its last job stops, and the status must still be saved.
         return when (params.stopReason) {
             // Paused or canceled from the app: the repository already set the status.
             JobParameters.STOP_REASON_CANCELLED_BY_APP -> false
             // Stopped from the system's task manager: treat it like a pause.
             JobParameters.STOP_REASON_USER -> {
-                scope.launch { dao.setStatus(id, DownloadStatus.PAUSED, System.currentTimeMillis()) }
+                scope.launch(NonCancellable) { dao.setStatus(id, DownloadStatus.PAUSED, System.currentTimeMillis()) }
                 false
             }
             else -> {
-                scope.launch {
+                scope.launch(NonCancellable) {
                     dao.setStatusIfRunning(id, DownloadStatus.WAITING_FOR_NETWORK, null, null, System.currentTimeMillis())
                 }
                 true

@@ -21,6 +21,7 @@ import io.qbase.freetube.data.db.DownloadDao
 import io.qbase.freetube.data.db.FeedDao
 import io.qbase.freetube.data.db.HistoryDao
 import io.qbase.freetube.data.db.LocalPlaylistDao
+import io.qbase.freetube.data.db.PlaybackSessionDao
 import io.qbase.freetube.data.db.SubscriptionDao
 import io.qbase.freetube.data.extractor.YoutubeExtractor
 import io.qbase.freetube.data.repository.ChannelUploadsSource
@@ -74,6 +75,9 @@ object AppModule {
 
     @Provides
     fun provideLocalPlaylistDao(db: AppDatabase): LocalPlaylistDao = db.localPlaylistDao()
+
+    @Provides
+    fun providePlaybackSessionDao(db: AppDatabase): PlaybackSessionDao = db.playbackSessionDao()
 
     @Provides
     @Singleton

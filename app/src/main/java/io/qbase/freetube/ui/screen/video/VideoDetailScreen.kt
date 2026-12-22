@@ -122,6 +122,14 @@ fun VideoDetailScreen(
     }
     val playingWithoutDetails = loaded == null && currentId == viewModel.videoId &&
         (state is VideoDetailUiState.Error || detailsFailed)
+    // A queue restored after Android stopped the service isn't prepared (DESIGN.md §7.6): load this page's video,
+    // still paused, so its picture, duration and seek bar show.
+    controller?.let { player ->
+        val observation = rememberPlayerObservation(player)
+        val unprepared = observation.mediaId == viewModel.videoId && observation.playbackState == Player.STATE_IDLE &&
+            observation.error == null
+        LaunchedEffect(player, unprepared) { if (unprepared) player.prepare() }
+    }
     val sleepTimer by viewModel.sleepTimer.collectAsStateWithLifecycle()
     val (segmentsFor, allSegments) = viewModel.segments.collectAsStateWithLifecycle().value
     // Only this video's segments (the extras may still describe the previous item for a moment).
