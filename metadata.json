@@ -1,0 +1,60 @@
+{
+  "cli_version": "0.14.1",
+  "checkpoint_id": "01MADM8GSDNSY025V8SYFKVSC6",
+  "strategy": "manual-commit",
+  "branch": "bug/restore-playback-after-app-switch",
+  "checkpoints_count": 2,
+  "files_touched": [
+    "CLAUDE.md",
+    "app/schemas/io.qbase.freetube.data.db.AppDatabase/5.json",
+    "app/src/androidTest/java/io/qbase/freetube/data/db/MigrationTest.kt",
+    "app/src/androidTest/java/io/qbase/freetube/data/db/PlaybackSessionTest.kt",
+    "app/src/main/java/io/qbase/freetube/MainActivity.kt",
+    "app/src/main/java/io/qbase/freetube/data/db/AppDatabase.kt",
+    "app/src/main/java/io/qbase/freetube/data/db/PlaybackSession.kt",
+    "app/src/main/java/io/qbase/freetube/data/repository/DownloadRepository.kt",
+    "app/src/main/java/io/qbase/freetube/data/repository/PlaybackSessionRepository.kt",
+    "app/src/main/java/io/qbase/freetube/di/AppModule.kt",
+    "app/src/main/java/io/qbase/freetube/download/DownloadJobService.kt",
+    "app/src/main/java/io/qbase/freetube/download/DownloadScheduler.kt",
+    "app/src/main/java/io/qbase/freetube/download/StrandedDownloads.kt",
+    "app/src/main/java/io/qbase/freetube/player/PlaybackRestore.kt",
+    "app/src/main/java/io/qbase/freetube/player/PlaybackService.kt",
+    "app/src/main/java/io/qbase/freetube/ui/player/MiniPlayer.kt",
+    "app/src/main/java/io/qbase/freetube/ui/screen/video/VideoDetailScreen.kt",
+    "app/src/main/java/io/qbase/freetube/ui/screen/video/VideoDetailViewModel.kt",
+    "app/src/test/java/io/qbase/freetube/download/StrandedDownloadsTest.kt",
+    "app/src/test/java/io/qbase/freetube/player/PlaybackRestoreTest.kt",
+    "docs/DESIGN.md"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 68,
+    "cache_creation_tokens": 215085,
+    "cache_read_tokens": 5941583,
+    "output_tokens": 45494,
+    "api_call_count": 33
+  },
+  "redaction": {
+    "replacements": 17,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 14,
+      "key_context": 3,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}

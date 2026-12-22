@@ -1,0 +1,37 @@
+Information:
+Low Memory Killer (lmkd). When RAM runs low, Android kills processes by importance: cached/empty ones first, then background services, and the foreground app last. Your app gets no warning beyond onTrimMemory(), which is why you need to save state in onSaveInstanceState()/ViewModel + SavedStateHandle.
+Task: check for the FreeTube's data handling when user switching to other app. Users observes that they lost their last playing video/audio and its position after switching app. Make sure the video/audio downloads are still running until finished even user swich app
+
+---
+
+<task-notification>
+<task-id>b7rl404tr</task-id>
+<tool-use-id>toolu_01E4jamUKU1t9HgDP7dYScyL</tool-use-id>
+<output-file>/tmp/claude-1000/-home-claude-projects-et-freetube/ebd78e23-e252-4322-8180-342512abc166/tasks/b7rl404tr.output</output-file>
+<status>completed</status>
+<summary>Background command "Start the api37 emulator headless" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>b2hbpk1a5</task-id>
+<tool-use-id>toolu_01RoNQEhnciJdgUJ8U3UNAXU</tool-use-id>
+<output-file>/tmp/claude-1000/-home-claude-projects-et-freetube/ebd78e23-e252-4322-8180-342512abc166/tasks/b2hbpk1a5.output</output-file>
+<status>completed</status>
+<summary>Background command "Wait for Android to restart the ready job by itself" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>bbzgcrn3r</task-id>
+<tool-use-id>toolu_01RAeyjKmVg3EkwZ8oMeNxqq</tool-use-id>
+<output-file>/tmp/claude-1000/-home-claude-projects-et-freetube/ebd78e23-e252-4322-8180-342512abc166/tasks/bbzgcrn3r.output</output-file>
+<status>completed</status>
+<summary>Background command "Restart the emulator in read-only mode" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+create a new bug branch and commit changes to it
