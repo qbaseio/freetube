@@ -11,8 +11,11 @@ import io.qbase.freetube.download.DownloadScheduler
 import io.qbase.freetube.download.DownloadSpec
 import io.qbase.freetube.download.DownloadStatus
 import io.qbase.freetube.download.storage.DownloadFolder
+import io.qbase.freetube.download.strandedDownloads
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import javax.inject.Inject
@@ -27,13 +30,16 @@ class DownloadRepository @Inject constructor(
     @param:DownloadWorkDir private val workDir: File,
     @IoDispatcher private val io: CoroutineDispatcher,
 ) {
+    /** Held from writing a row to scheduling its job, so [rescheduleStranded] never schedules it a second time. */
+    private val scheduling = Mutex()
+
     val downloads: Flow<List<DownloadEntity>> = dao.observeAll()
 
     /** Queues a download into [playlist], a folder name in Download/FreeTube; every download has one (DESIGN.md §6.8). */
-    suspend fun enqueue(video: VideoSummary, spec: DownloadSpec, estimatedBytes: Long?, playlist: String): Long {
+    suspend fun enqueue(video: VideoSummary, spec: DownloadSpec, estimatedBytes: Long?, playlist: String): Long = scheduling.withLock {
         val id = dao.insert(entity(video, spec, playlist, System.currentTimeMillis()))
-        scheduler.schedule(id, estimatedBytes)
-        return id
+        scheduleOrPause(id, estimatedBytes)
+        id
     }
 
     /**
@@ -41,18 +47,25 @@ class DownloadRepository @Inject constructor(
      * grow along the list, and download slots go to the lowest id first (§6.5), so they start in that order.
      * A video whose job the system refuses is left paused, to resume later. Returns how many were scheduled.
      */
-    suspend fun enqueueAll(videos: List<VideoSummary>, spec: DownloadSpec, playlist: String): Int {
+    suspend fun enqueueAll(videos: List<VideoSummary>, spec: DownloadSpec, playlist: String): Int = scheduling.withLock {
         val now = System.currentTimeMillis()
         val ids = videos.mapIndexed { index, video -> dao.insert(entity(video, spec, playlist, now + index)) }
-        var scheduled = 0
-        for (id in ids) {
-            if (scheduler.schedule(id, null)) {
-                scheduled++
-            } else {
-                dao.setStatus(id, DownloadStatus.PAUSED, System.currentTimeMillis())
-            }
-        }
+        ids.count { scheduleOrPause(it, null) }
+    }
+
+    /** A download whose job the system refuses is left paused, to resume later: without a job nothing would run it. */
+    private suspend fun scheduleOrPause(id: Long, estimatedBytes: Long?): Boolean {
+        val scheduled = scheduler.schedule(id, estimatedBytes)
+        if (!scheduled) dao.setStatus(id, DownloadStatus.PAUSED, System.currentTimeMillis())
         return scheduled
+    }
+
+    /**
+     * Schedules unfinished downloads that lost their job (a force-stop cancels them); they go on from their part
+     * files. Called when the app becomes visible, the only time user-initiated jobs can be scheduled (§6.5).
+     */
+    suspend fun rescheduleStranded() = scheduling.withLock {
+        strandedDownloads(dao.all(), scheduler.scheduledIds()).forEach { scheduleOrPause(it, null) }
     }
 
     /** How many more downloads can be queued now (DESIGN.md §6.5). */
@@ -78,9 +91,10 @@ class DownloadRepository @Inject constructor(
     }
 
     /** Resumes a paused download or retries a failed one; partial and processed files are reused. */
-    suspend fun resume(id: Long) {
+    suspend fun resume(id: Long) = scheduling.withLock {
         dao.setStatus(id, DownloadStatus.QUEUED, System.currentTimeMillis())
-        scheduler.schedule(id, null)
+        scheduleOrPause(id, null)
+        Unit
     }
 
     /** Retries every download that failed because the folder was unusable (after the user picked one again). */

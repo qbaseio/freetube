@@ -44,6 +44,9 @@ class DownloadScheduler @Inject constructor(
     /** How many more downloads can be scheduled now: the system allows [MAX_JOBS] pending jobs per app. */
     fun freeSlots(): Int = (MAX_JOBS - JOB_MARGIN - jobs.allPendingJobs.size).coerceAtLeast(0)
 
+    /** Downloads that have a job, waiting or running. */
+    fun scheduledIds(): Set<Long> = jobs.allPendingJobs.map { it.extras.getLong(DownloadJobService.EXTRA_ID, -1) }.toSet()
+
     fun cancel(id: Long) = jobs.cancel(jobId(id))
 
     private companion object {

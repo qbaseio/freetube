@@ -16,6 +16,7 @@ import java.util.Locale
 import androidx.media3.common.Tracks
 import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
+import androidx.core.net.toUri
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -44,13 +45,22 @@ import io.qbase.freetube.data.prefs.SettingsRepository
 import io.qbase.freetube.data.extractor.YoutubeLinks
 import io.qbase.freetube.data.repository.BrowseRepository
 import io.qbase.freetube.data.repository.HistoryRepository
+import io.qbase.freetube.data.repository.PlaybackSessionRepository
+import io.qbase.freetube.data.repository.SavedItem
+import io.qbase.freetube.data.repository.SavedSession
+import io.qbase.freetube.data.repository.SavedState
 import io.qbase.freetube.data.repository.VideoRepository
 import io.qbase.freetube.data.sponsorblock.SponsorBlockRepository
 import io.qbase.freetube.download.storage.DownloadFolder
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -71,6 +81,7 @@ class PlaybackService : MediaSessionService() {
     @Inject lateinit var videos: VideoRepository
     @Inject lateinit var sponsorBlock: SponsorBlockRepository
     @Inject lateinit var browse: BrowseRepository
+    @Inject lateinit var sessions: PlaybackSessionRepository
 
     private val scope = MainScope()
     private var session: MediaSession? = null
@@ -96,6 +107,11 @@ class PlaybackService : MediaSessionService() {
     private class PlaylistPages(val url: String, var next: PageCursor?)
     private lateinit var skipper: SegmentSkipper
     private var eventLogger: EventLogger? = null
+
+    /** False until the saved session was read: the player's empty start must not overwrite it (DESIGN.md §7.6). */
+    private var sessionRestored = false
+    /** Keeps session writes in order; the lock is fair. */
+    private val sessionWrites = Mutex()
 
     override fun onCreate() {
         super.onCreate()
@@ -141,10 +157,14 @@ class PlaybackService : MediaSessionService() {
         scope.launch {
             while (true) {
                 delay(HISTORY_SAVE_INTERVAL_MS)
-                if (player.isPlaying) saveHistory()
+                if (player.isPlaying) {
+                    saveHistory()
+                    saveSessionState()
+                }
             }
         }
         ProcessLifecycleOwner.get().lifecycle.addObserver(appVisibility)
+        scope.launch { restoreSession() }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
@@ -241,18 +261,34 @@ class PlaybackService : MediaSessionService() {
                 MediaItems.toVideo(previous).durationSec?.let { saveHistory(previous, it * 1000) }
             }
             continuePlaylist()
+            saveSessionState()
         }
+
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int,
+        ) {
+            // Also while paused, when nothing else saves the position.
+            if (reason == Player.DISCONTINUITY_REASON_SEEK) saveSessionState()
+        }
+
+        override fun onRepeatModeChanged(repeatMode: Int) = saveSessionState()
+
+        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) = saveSessionState()
 
         override fun onTracksChanged(tracks: Tracks) = applyCaptions(tracks)
 
         override fun onPlaylistMetadataChanged(mediaMetadata: MediaMetadata) {
             playlistPages = null
             continuationJob?.cancel()
+            saveSessionState()
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (isPlaying) player.currentMediaItem?.let { forbiddenRetries.onPlaying(it.mediaId) }
             saveHistory()
+            saveSessionState()
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
@@ -272,6 +308,7 @@ class PlaybackService : MediaSessionService() {
          */
         override fun onTimelineChanged(timeline: Timeline, reason: Int) {
             if (reason != Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) return
+            saveSession()
             // A cleared queue is no longer a playlist ("Clear queue", the mini player's close button).
             if (timeline.isEmpty) {
                 if (player.playlistMetadata != MediaMetadata.EMPTY) player.playlistMetadata = MediaMetadata.EMPTY
@@ -440,6 +477,83 @@ class PlaybackService : MediaSessionService() {
         val video = MediaItems.toVideo(item)
         if (video.title.isBlank()) return
         scope.launch { history.record(video, positionMs) }
+    }
+
+    /**
+     * Puts the queue back that was playing when Android stopped this service or the process (DESIGN.md §7.6): paused,
+     * and not prepared, so opening the app costs no requests and posts no notification.
+     */
+    private suspend fun restoreSession() {
+        try {
+            val saved = sessions.load() ?: return
+            settings = settingsRepository.settings.first() // the restored item gets its quality from them
+            // The user already started something else.
+            if (player.mediaItemCount > 0) return
+            val plan = planRestore(saved, ::restoredItem) ?: return
+            player.repeatMode = saved.state.repeatMode
+            player.shuffleModeEnabled = saved.state.shuffle
+            player.playlistMetadata = QueueSource.metadata(saved.state.playlist)
+            player.setMediaItems(plan.items, plan.index, plan.positionMs)
+            appLog.info("Restored a queue of ${plan.items.size}, item ${plan.index + 1} at ${plan.positionMs / 1000} s")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            appLog.warning("Can't restore the last queue: $e")
+        } finally {
+            sessionRestored = true
+            // Anything started meanwhile replaces the saved queue.
+            if (player.mediaItemCount > 0) saveSession()
+        }
+    }
+
+    /** Null if the item can't be played any more: a file in a folder whose grant is gone. */
+    private fun restoredItem(saved: SavedItem): MediaItem? = try {
+        val item = MediaItems.of(saved.video)
+        playableItem(
+            if (saved.fileUri == null) {
+                item
+            } else {
+                item.buildUpon()
+                    .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(saved.fileUri.toUri()).build())
+                    .build()
+            },
+        )
+    } catch (_: SecurityException) {
+        null
+    } catch (_: IllegalArgumentException) {
+        null
+    }
+
+    /** Saves the whole queue, or forgets it once it is empty (closed or cleared by the user). */
+    private fun saveSession() {
+        if (!sessionRestored) return
+        if (player.mediaItemCount == 0) return writeSession { sessions.clear() }
+        val items = (0 until player.mediaItemCount).map {
+            val item = player.getMediaItemAt(it)
+            SavedItem(MediaItems.toVideo(item), item.requestMetadata.mediaUri?.toString())
+        }
+        val session = SavedSession(items, sessionState())
+        writeSession { sessions.save(session) }
+    }
+
+    /** Saves only where playback is in the queue. */
+    private fun saveSessionState() {
+        if (!sessionRestored || player.mediaItemCount == 0) return
+        val state = sessionState()
+        writeSession { sessions.saveState(state) }
+    }
+
+    private fun sessionState() = SavedState(
+        index = player.currentMediaItemIndex,
+        positionMs = player.currentPosition,
+        repeatMode = player.repeatMode,
+        shuffle = player.shuffleModeEnabled,
+        playlist = QueueSource.from(player.playlistMetadata),
+    )
+
+    /** NonCancellable: stopping the service pauses the player, and that last position must still be written. */
+    private fun writeSession(write: suspend () -> Unit) {
+        scope.launch(NonCancellable) { sessionWrites.withLock { write() } }
     }
 
     /** "Auto" quality: no fixed track, ABR capped at the default height for the current network. */

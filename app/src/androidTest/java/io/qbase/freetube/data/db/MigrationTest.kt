@@ -62,8 +62,28 @@ class MigrationTest {
         }
     }
 
+    @Test
+    fun migratesFromVersion4KeepingHistory() {
+        helper.createDatabase(DB, 4).use { db ->
+            db.execSQL(
+                "INSERT INTO watch_history (id, v_video_id, v_title, v_channel_name, v_is_live, v_is_short, position_ms, watched_at) " +
+                    "VALUES ('id', 'id', 't', 'c', 0, 0, 1234, 1)",
+            )
+        }
+        helper.runMigrationsAndValidate(DB, LATEST, true).use { db ->
+            db.query("SELECT position_ms FROM watch_history").use { c ->
+                c.moveToFirst()
+                assertEquals(1234, c.getInt(0))
+            }
+            db.query("SELECT COUNT(*) FROM playback_queue").use { c ->
+                c.moveToFirst()
+                assertEquals(0, c.getInt(0))
+            }
+        }
+    }
+
     private companion object {
         const val DB = "migration-test"
-        const val LATEST = 4
+        const val LATEST = 5
     }
 }

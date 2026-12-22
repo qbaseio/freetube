@@ -17,13 +17,16 @@ import androidx.room.RoomDatabase
         HistoryEntity::class,
         LocalPlaylistEntity::class,
         LocalPlaylistItemEntity::class,
+        PlaybackQueueEntity::class,
+        PlaybackStateEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2), // M4: downloads table
         AutoMigration(from = 2, to = 3), // M5: library tables
         AutoMigration(from = 3, to = 4), // M9: downloads.playlist
+        AutoMigration(from = 4, to = 5), // saved playback session
     ],
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -33,6 +36,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun feedDao(): FeedDao
     abstract fun historyDao(): HistoryDao
     abstract fun localPlaylistDao(): LocalPlaylistDao
+    abstract fun playbackSessionDao(): PlaybackSessionDao
 
     companion object {
         const val NAME = "freetube.db"
